@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ApiError, setUnauthorizedHandler } from '../api/client';
 import { AuthUser, fetchSession, logoutRequest } from '../api/auth';
+import { setAvailability } from '../api/riders';
 import { clearSession, loadStoredSession, saveSession } from '../api/token';
 import { forgetPushToken, getRegisteredPushToken, registerForPushNotifications } from '../utils/push';
 
@@ -80,6 +81,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    // A logged-out rider must not stay available for new deliveries. This needs the token, so it goes first;
+    // it is best-effort and capped so a bad connection can't hold the logout up.
+    if (userRef.current?.type === 'rider') {
+      await Promise.race([
+        setAvailability('inactive').catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
+    }
     // JWTs are stateless, so this call is best-effort and must not delay logout.
     logoutRequest(getRegisteredPushToken()).catch(() => {});
     forgetPushToken();

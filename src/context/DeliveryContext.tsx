@@ -5,6 +5,7 @@ import { fetchMyDeliveries, markDelivered as apiMarkDelivered, markOnTheWay as a
 import { setAvailability, updateLocation } from '../api/riders';
 import { Delivery, RiderStatus } from '../types';
 import { loadRate } from '../utils/earnings';
+import { useRiderProfile } from './RiderProfileContext';
 
 // No push notifications yet (needs FCM + a real build), so a new assignment is
 // found by polling while the app is open — same pattern as the Restaurant app.
@@ -31,6 +32,9 @@ interface DeliveryContextValue {
   assignmentViewOpen: boolean;
   openAssignmentView: () => void;
   closeAssignmentView: () => void;
+  /** Set right after a delivery is completed: what the server froze as this delivery's payout. */
+  earnedNotice: { orderId: number; amount: number } | null;
+  dismissEarnedNotice: () => void;
   refresh: () => Promise<void>;
   markPickedUp: (id: number) => Promise<void>;
   markOnTheWay: (id: number) => Promise<void>;
@@ -43,13 +47,17 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [online, setOnline] = useState(false);
+  // Start from what the server holds, not from "offline": the server decides who gets new deliveries (and the
+  // push that comes with them), so the switch must never say Offline while the server still says active.
+  const { profile } = useRiderProfile();
+  const [online, setOnline] = useState(() => profile?.status === 'active');
   const [togglingOnline, setTogglingOnline] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const inFlight = useRef(false);
 
   const [alertedIds, setAlertedIds] = useState<Set<number>>(new Set());
   const [assignmentViewOpen, setAssignmentViewOpen] = useState(false);
+  const [earnedNotice, setEarnedNotice] = useState<{ orderId: number; amount: number } | null>(null);
 
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -150,6 +158,8 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!online) return;
+    // Opened already online (the server kept the status): refresh the position straight away rather than after a minute.
+    pingLocation();
     const id = setInterval(() => {
       if (AppState.currentState === 'active') pingLocation();
     }, LOCATION_PING_MS);
@@ -176,7 +186,15 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     async (id: number, deliveryOtp: string, codAmountCollected?: number) => {
       await apiMarkDelivered(id, deliveryOtp, codAmountCollected);
       setAssignmentViewOpen(false);
-      await refresh();
+      // The server freezes this delivery's payout the moment it's delivered — read it back to tell the rider.
+      try {
+        const next = await fetchMyDeliveries();
+        setDeliveries(next);
+        const done = next.find((d) => d.id === id);
+        if (done?.riderPayout != null) setEarnedNotice({ orderId: id, amount: done.riderPayout });
+      } catch {
+        await refresh();
+      }
     },
     [refresh]
   );
@@ -185,6 +203,7 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     loading, loadError, online, togglingOnline, locationError, toggleOnline,
     activeDelivery, historyDeliveries, newAssignment, acknowledgeAssignment,
     assignmentViewOpen, openAssignmentView: () => setAssignmentViewOpen(true), closeAssignmentView: () => setAssignmentViewOpen(false),
+    earnedNotice, dismissEarnedNotice: () => setEarnedNotice(null),
     refresh, markPickedUp, markOnTheWay, markDelivered,
   };
 

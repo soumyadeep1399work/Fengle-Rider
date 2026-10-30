@@ -10,7 +10,7 @@
     "backgroundColor": "#4B18A6",
     "android": {
       "package": "com.fengle.rider",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#4B18A6",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -38,8 +38,8 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#4B18A6",
-          "image": "./assets/fengle-logo.png",
-          "imageWidth": 120,
+          "image": "./assets/splash-logo.png",
+          "imageWidth": 172,
           "resizeMode": "contain"
         }
       ],

@@ -6,7 +6,7 @@ import { useDelivery } from '../context/DeliveryContext';
 import { Delivery } from '../types';
 import { formatMoney } from '../utils/money';
 import { itemsSummary } from '../utils/deliveryFormat';
-import { estimateEarning } from '../utils/earnings';
+import { expectedEarning } from '../utils/earnings';
 import { formatDistance, haversineDistanceKm } from '../utils/geo';
 import Button from '../components/Button';
 
@@ -27,7 +27,7 @@ export default function TakeoverScreen({ delivery }: { delivery: Delivery }) {
     delivery.restaurantLat != null && delivery.restaurantLng != null
       ? haversineDistanceKm(delivery.restaurantLat, delivery.restaurantLng, delivery.deliveryLat, delivery.deliveryLng)
       : null;
-  const earning = estimateEarning(delivery);
+  const earning = expectedEarning(delivery);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>

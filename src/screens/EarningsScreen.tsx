@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, fonts, status } from '../theme';
@@ -6,68 +6,64 @@ import { useDelivery } from '../context/DeliveryContext';
 import { fetchBalance, fetchLedger } from '../api/wallet';
 import { WalletLedgerEntry } from '../types';
 import { formatMoney } from '../utils/money';
-import { estimateEarning } from '../utils/earnings';
+import { deliveryEarning } from '../utils/earnings';
+import { ledgerLabel } from '../utils/ledger';
 import { daysAgoStart, formatDay, formatWeekday } from '../utils/time';
 import { errorMessage } from '../utils/actions';
-
-const LEDGER_LABEL: Record<WalletLedgerEntry['reason'], string> = {
-  cod_collected: 'Cash collected (COD)',
-  settlement_payout: 'Settlement payout',
-  settlement_deduction: 'Settlement deduction',
-  order_refund: 'Order refund',
-  order_payment: 'Order payment',
-  manual_adjustment: 'Manual adjustment',
-};
+import { usePullRefresh } from '../utils/usePullRefresh';
 
 export default function EarningsScreen() {
-  const { historyDeliveries } = useDelivery();
+  const { historyDeliveries, refresh: refreshDeliveries } = useDelivery();
   const [balance, setBalance] = useState<number | null>(null);
   const [ledger, setLedger] = useState<WalletLedgerEntry[]>([]);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [{ balance: b }, entries] = await Promise.all([fetchBalance(), fetchLedger(10)]);
-        if (!cancelled) {
-          setBalance(Number(b));
-          setLedger(entries);
-        }
-      } catch (e) {
-        if (!cancelled) setError(errorMessage(e));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const load = useCallback(async () => {
+    try {
+      const [{ balance: b }, entries] = await Promise.all([fetchBalance(), fetchLedger(20)]);
+      setBalance(Number(b));
+      setLedger(entries);
+      setError('');
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const pullRefresh = usePullRefresh(() => Promise.all([load(), refreshDeliveries()]));
 
   const delivered = useMemo(() => historyDeliveries.filter((d) => d.status === 'delivered' && d.deliveredAt), [historyDeliveries]);
 
   const todayStart = daysAgoStart(0);
   const todayDeliveries = delivered.filter((d) => Date.parse(d.deliveredAt as string) >= todayStart);
-  const todayEarnings = todayDeliveries.reduce((sum, d) => sum + (estimateEarning(d) ?? 0), 0);
+  const todayEarnings = todayDeliveries.reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0);
+  // Each delivery's payout is frozen by the server at delivery; only orders from before that existed are forecast locally.
+  const todayHasEstimates = todayDeliveries.some((d) => deliveryEarning(d)?.estimated);
 
   const weekStart = daysAgoStart(6);
   const weekDeliveries = delivered.filter((d) => Date.parse(d.deliveredAt as string) >= weekStart);
   const weekByDay = useMemo(() => {
-    const map = new Map<string, { day: string; count: number; amount: number }>();
+    const map = new Map<string, { day: string; count: number; amount: number; estimated: boolean }>();
     for (const d of weekDeliveries) {
       const key = formatDay(d.deliveredAt);
       const day = key === 'Today' ? 'Today' : formatWeekday(d.deliveredAt as string);
-      const entry = map.get(day) ?? { day, count: 0, amount: 0 };
+      const entry = map.get(day) ?? { day, count: 0, amount: 0, estimated: false };
+      const earning = deliveryEarning(d);
       entry.count += 1;
-      entry.amount += estimateEarning(d) ?? 0;
+      entry.amount += earning?.amount ?? 0;
+      if (earning?.estimated) entry.estimated = true;
       map.set(day, entry);
     }
     return [...map.values()];
   }, [weekDeliveries]);
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={styles.content} refreshControl={pullRefresh}>
       <LinearGradient colors={['#6423C9', '#4B18A6']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-        <Text style={styles.heroLabel}>Today's earnings (estimate)</Text>
+        <Text style={styles.heroLabel}>{todayHasEstimates ? "Today's earnings (some estimated)" : "Today's earnings"}</Text>
         <Text style={styles.heroValue}>{formatMoney(todayEarnings)}</Text>
         <Text style={styles.heroSub}>{todayDeliveries.length} deliveries completed</Text>
       </LinearGradient>
@@ -77,12 +73,12 @@ export default function EarningsScreen() {
           {balance >= 0 ? (
             <>
               <Text style={styles.bannerTitleDue}>{formatMoney(balance)} ready for payout</Text>
-              <Text style={styles.bannerBodyDue}>Settled amounts arrive in your linked bank account. Estimates above are unsettled.</Text>
+              <Text style={styles.bannerBodyDue}>Earnings from recent deliveries are added to your balance when Fengle settles your account.</Text>
             </>
           ) : (
             <>
               <Text style={styles.bannerTitleOwed}>{formatMoney(Math.abs(balance))} balance owed from COD collections</Text>
-              <Text style={styles.bannerBodyOwed}>This is adjusted automatically at your next settlement — no action needed.</Text>
+              <Text style={styles.bannerBodyOwed}>Cash you hand over to Fengle, or your next settlement, reduces this.</Text>
             </>
           )}
         </View>
@@ -90,7 +86,7 @@ export default function EarningsScreen() {
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 
-      <Text style={styles.sectionLabel}>This week (estimate)</Text>
+      <Text style={styles.sectionLabel}>This week</Text>
       {weekByDay.length === 0 ? (
         <Text style={styles.empty}>No deliveries yet this week.</Text>
       ) : (
@@ -98,7 +94,9 @@ export default function EarningsScreen() {
           <View key={w.day} style={styles.row}>
             <View>
               <Text style={styles.rowTitle}>{w.day}</Text>
-              <Text style={styles.rowSub}>{w.count} {w.count === 1 ? 'delivery' : 'deliveries'}</Text>
+              <Text style={styles.rowSub}>
+                {w.count} {w.count === 1 ? 'delivery' : 'deliveries'}{w.estimated ? ' · includes estimates' : ''}
+              </Text>
             </View>
             <Text style={styles.rowAmount}>{formatMoney(w.amount)}</Text>
           </View>
@@ -111,9 +109,11 @@ export default function EarningsScreen() {
       ) : (
         ledger.map((e) => (
           <View key={e.id} style={styles.row}>
-            <View>
-              <Text style={styles.rowTitle}>{LEDGER_LABEL[e.reason] ?? e.reason}</Text>
-              <Text style={styles.rowSub}>{formatDay(e.createdAt)}</Text>
+            <View style={styles.rowText}>
+              <Text style={styles.rowTitle}>{ledgerLabel(e.reason)}</Text>
+              <Text style={styles.rowSub} numberOfLines={2}>
+                {formatDay(e.createdAt)}{e.notes ? ` · ${e.notes}` : ''}
+              </Text>
             </View>
             <Text style={[styles.rowAmount, { color: e.entryType === 'credit' ? status.doneText : status.alert }]}>
               {e.entryType === 'credit' ? '+' : '−'}{formatMoney(e.amount)}
@@ -141,6 +141,7 @@ const styles = StyleSheet.create({
   sectionLabel: { marginTop: 20, fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
   empty: { marginTop: 10, fontFamily: fonts.body, fontSize: 13, color: colors.bodyMuted },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  rowText: { flex: 1, paddingRight: 12 },
   rowTitle: { fontFamily: fonts.bodyBold, fontSize: 13, color: colors.ink },
   rowSub: { marginTop: 2, fontFamily: fonts.body, fontSize: 11, color: colors.mutedLight },
   rowAmount: { fontFamily: fonts.bodyExtraBold, fontSize: 13.5, color: colors.ink },

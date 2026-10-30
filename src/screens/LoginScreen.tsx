@@ -6,6 +6,7 @@ import Button from '../components/Button';
 import { useAuth } from '../context/AuthContext';
 import { requestOtp, verifyOtp } from '../api/auth';
 import { errorMessage } from '../utils/actions';
+import { normalizeOtp, normalizePhone } from '../utils/phone';
 
 const RESEND_SECONDS = 30;
 
@@ -74,11 +75,12 @@ export default function LoginScreen() {
               <Text style={styles.label}>Mobile number</Text>
               <TextInput
                 value={phone}
-                onChangeText={(t) => setPhone(t.replace(/\D/g, '').slice(0, 10))}
+                onChangeText={(t) => setPhone(normalizePhone(t))}
                 placeholder="10-digit mobile number"
                 placeholderTextColor={colors.faint}
-                keyboardType="number-pad"
-                maxLength={10}
+                keyboardType="phone-pad"
+                textContentType="telephoneNumber"
+                autoComplete="tel"
                 style={styles.input}
               />
             </>
@@ -87,11 +89,12 @@ export default function LoginScreen() {
               <Text style={styles.label}>Code</Text>
               <TextInput
                 value={otp}
-                onChangeText={(t) => setOtp(t.replace(/\D/g, '').slice(0, 6))}
+                onChangeText={(t) => setOtp(normalizeOtp(t))}
                 placeholder="••••••"
                 placeholderTextColor={colors.faint}
                 keyboardType="number-pad"
-                maxLength={6}
+                textContentType="oneTimeCode"
+                autoComplete="sms-otp"
                 autoFocus
                 style={[styles.input, styles.otpInput]}
               />

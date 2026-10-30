@@ -8,9 +8,11 @@ import { formatMoney } from '../utils/money';
 import { paymentLabel } from '../utils/deliveryFormat';
 import { errorMessage } from '../utils/actions';
 import { openMapsDirections } from '../utils/navigate';
+import { expectedEarning } from '../utils/earnings';
 import Button from '../components/Button';
 import DeliverySheet from '../components/DeliverySheet';
 import { BackIcon } from '../components/Icons';
+import { usePullRefresh } from '../utils/usePullRefresh';
 
 interface Stage {
   stageLabel: string;
@@ -48,12 +50,14 @@ function stageFor(d: Delivery): Stage {
 }
 
 export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
-  const { closeAssignmentView, markPickedUp, markOnTheWay, markDelivered } = useDelivery();
+  const { closeAssignmentView, markPickedUp, markOnTheWay, markDelivered, refresh } = useDelivery();
+  const pullRefresh = usePullRefresh(refresh);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [deliverOpen, setDeliverOpen] = useState(false);
 
   const stage = stageFor(delivery);
+  const earning = expectedEarning(delivery);
   // Only on the "to customer" leg — the customer's phone has no reason to
   // exist on the "to restaurant" one, and the backend doesn't send it there.
   const canCallCustomer = delivery.status !== 'accepted' && !!delivery.customerPhone;
@@ -90,7 +94,7 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
           </Pressable>
           <Text style={styles.headerTitle}>Order #{delivery.id}</Text>
         </View>
-        <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
+        <ScrollView style={styles.flex} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
           <View style={styles.stageChip}>
             <Text style={styles.stageChipText}>{stage.stageLabel}</Text>
           </View>
@@ -103,6 +107,16 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
               {stage.locationAddress ?? (stage.locationLabel === 'Pick up from' ? "Kitchen address isn't available yet — check with support if you can't find it." : '')}
             </Text>
           </View>
+
+          {earning != null && (
+            <View style={styles.earningCard}>
+              <View style={styles.flex}>
+                <Text style={styles.earningLabel}>You'll earn (estimated)</Text>
+                <Text style={styles.earningNote}>The final amount is confirmed when you deliver.</Text>
+              </View>
+              <Text style={styles.earningValue}>{formatMoney(earning)}</Text>
+            </View>
+          )}
 
           <Text style={styles.sectionLabel}>Items</Text>
           {delivery.items.map((it) => (
@@ -163,6 +177,10 @@ const styles = StyleSheet.create({
   locationLabel: { fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: colors.mutedLight },
   locationName: { marginTop: 5, fontFamily: fonts.bodyExtraBold, fontSize: 15, color: colors.ink },
   locationAddress: { marginTop: 3, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.bodyMuted },
+  earningCard: { marginTop: 12, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#CFE6D8', backgroundColor: '#E8F3EC', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  earningLabel: { fontFamily: fonts.bodyExtraBold, fontSize: 13, color: '#2F7D4F' },
+  earningNote: { marginTop: 2, fontFamily: fonts.body, fontSize: 11, color: '#4A6B57' },
+  earningValue: { fontFamily: fonts.heading, fontSize: 22, color: '#2F7D4F' },
   sectionLabel: { marginTop: 16, fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
   itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   itemName: { fontFamily: fonts.body, fontSize: 13.5, color: colors.ink },

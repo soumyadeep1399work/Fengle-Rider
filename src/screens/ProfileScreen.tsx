@@ -3,26 +3,38 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'r
 import { colors, fonts } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useRiderProfile } from '../context/RiderProfileContext';
+import { maskedNumber } from '../utils/bank';
 import OnboardingProfileScreen from './OnboardingProfileScreen';
+import BankDetailsScreen from './BankDetailsScreen';
+import { usePullRefresh } from '../utils/usePullRefresh';
 
 const ACCOUNT_DELETION_URL = 'https://fengle.in/data-deletion.html';
 const VEHICLE_LABEL: Record<string, string> = { bike: 'Bike', scooter: 'Scooter', bicycle: 'Cycle', car: 'Car' };
 
 export default function ProfileScreen() {
   const { logout } = useAuth();
-  const { profile } = useRiderProfile();
+  const { profile, refresh: refreshProfile } = useRiderProfile();
   const [editing, setEditing] = useState(false);
+  const [bankOpen, setBankOpen] = useState(false);
+  const pullRefresh = usePullRefresh(refreshProfile);
 
   if (editing) return <OnboardingProfileScreen onDone={() => setEditing(false)} />;
+  if (bankOpen) return <BankDetailsScreen onBack={() => setBankOpen(false)} />;
 
   const initial = (profile?.name || profile?.phone || '?').charAt(0).toUpperCase();
   const vehicleSummary = profile
     ? [VEHICLE_LABEL[profile.vehicleType ?? ''] ?? profile.vehicleType, profile.vehicleNumber].filter(Boolean).join(' · ')
     : '';
 
-  const rows: { label: string; color?: string; onPress: () => void }[] = [
+  const bank = profile?.bankAccount ?? null;
+  const rows: { label: string; hint?: string; hintColor?: string; color?: string; onPress: () => void }[] = [
     { label: 'Edit profile', onPress: () => setEditing(true) },
-    { label: 'Bank details', onPress: () => Alert.alert('Bank details', 'Coming soon — contact support to update your payout account.') },
+    {
+      label: 'Bank details',
+      hint: bank ? maskedNumber(bank.accountNumberLast4) : 'Add to get paid',
+      hintColor: bank ? undefined : colors.gold,
+      onPress: () => setBankOpen(true),
+    },
     { label: 'Support', onPress: () => Alert.alert('Support', 'Contact your onboarding admin for help.') },
     // Google Play requires a way to request account deletion from inside the app.
     { label: 'Delete account', onPress: () => Linking.openURL(ACCOUNT_DELETION_URL).catch(() => {}) },
@@ -30,7 +42,7 @@ export default function ProfileScreen() {
   ];
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={styles.content} refreshControl={pullRefresh}>
       <View style={styles.headerRow}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{initial}</Text>
@@ -43,7 +55,10 @@ export default function ProfileScreen() {
       {rows.map((r) => (
         <Pressable key={r.label} onPress={r.onPress} style={styles.row}>
           <Text style={[styles.rowLabel, r.color ? { color: r.color } : null]}>{r.label}</Text>
-          <Text style={styles.chevron}>›</Text>
+          <View style={styles.rowEnd}>
+            {!!r.hint && <Text style={[styles.rowHint, r.hintColor ? { color: r.hintColor } : null]}>{r.hint}</Text>}
+            <Text style={styles.chevron}>›</Text>
+          </View>
         </Pressable>
       ))}
     </ScrollView>
@@ -59,5 +74,7 @@ const styles = StyleSheet.create({
   vehicle: { marginTop: 2, fontFamily: fonts.body, fontSize: 12, color: colors.mutedLight },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 15, paddingHorizontal: 2, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   rowLabel: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.ink },
+  rowEnd: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowHint: { fontFamily: fonts.bodyBold, fontSize: 12.5, color: colors.mutedLight },
   chevron: { fontSize: 17, color: '#B9ABB1' },
 });

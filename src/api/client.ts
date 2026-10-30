@@ -84,6 +84,20 @@ function xhrSend(
   });
 }
 
+// status 0 messages: a timeout and "no connection" need different advice, and neither is
+// what the person should read when the server actually answered with an error.
+const OFFLINE_MESSAGE = 'Can’t reach the server. Check your connection and try again.';
+const TIMEOUT_MESSAGE = 'The server is taking too long to respond. Please try again.';
+
+/** The server's own `error`/`message` text when it sent one; otherwise something readable for the status. */
+function failureMessage(status: number, data: unknown): string {
+  const serverMessage = data && typeof data === 'object' ? ((data as any).error ?? (data as any).message) : undefined;
+  if (serverMessage) return String(serverMessage);
+  // A proxy error page (HTML) during a server restart arrives as a string, not JSON.
+  if (status >= 500) return 'The server is having trouble right now. Please try again in a minute.';
+  return `Request failed (${status})`;
+}
+
 export async function apiFetch<T>(path: string, opts: Options = {}): Promise<T> {
   const { method = 'GET', body, query, auth = true, timeoutMs = 15000 } = opts;
 
@@ -98,8 +112,8 @@ export async function apiFetch<T>(path: string, opts: Options = {}): Promise<T> 
     let sent: { status: number; text: string; date: string | null };
     try {
       sent = await xhrSend(`${API_BASE_URL}${path}${buildQuery(query)}`, method, headers, body as FormData, timeoutMs);
-    } catch {
-      throw new ApiError(0, 'Can’t reach the server. Check your connection and try again.');
+    } catch (e) {
+      throw new ApiError(0, e instanceof Error && e.message === 'timeout' ? TIMEOUT_MESSAGE : OFFLINE_MESSAGE);
     }
     if (sent.date) {
       const serverTime = Date.parse(sent.date);
@@ -114,11 +128,9 @@ export async function apiFetch<T>(path: string, opts: Options = {}): Promise<T> 
       }
     }
     if (sent.status < 200 || sent.status >= 300) {
-      const serverMessage =
-        formData && typeof formData === 'object' ? ((formData as any).error ?? (formData as any).message) : undefined;
       if (sent.status === 401 && token) onUnauthorized?.();
       if (sent.status === 403 && (formData as any)?.code === 'verification_required') onVerificationRequired?.();
-      throw new ApiError(sent.status, serverMessage ? String(serverMessage) : `Request failed (${sent.status})`, formData);
+      throw new ApiError(sent.status, failureMessage(sent.status, formData), formData);
     }
     return formData as T;
   }
@@ -135,7 +147,7 @@ export async function apiFetch<T>(path: string, opts: Options = {}): Promise<T> 
       signal: controller.signal,
     });
   } catch {
-    throw new ApiError(0, 'Can’t reach the server. Check your connection and try again.');
+    throw new ApiError(0, controller.signal.aborted ? TIMEOUT_MESSAGE : OFFLINE_MESSAGE);
   } finally {
     clearTimeout(timer);
   }
@@ -157,11 +169,9 @@ export async function apiFetch<T>(path: string, opts: Options = {}): Promise<T> 
   }
 
   if (!res.ok) {
-    const serverMessage =
-      data && typeof data === 'object' ? ((data as any).error ?? (data as any).message) : undefined;
     if (res.status === 401 && token) onUnauthorized?.();
     if (res.status === 403 && (data as any)?.code === 'verification_required') onVerificationRequired?.();
-    throw new ApiError(res.status, serverMessage ? String(serverMessage) : `Request failed (${res.status})`, data);
+    throw new ApiError(res.status, failureMessage(res.status, data), data);
   }
 
   return data as T;

@@ -1,11 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { fetchMyProfile, ProfileUpdate, updateMyProfile } from '../api/riders';
+import { BankAccountInput, fetchMyProfile, ProfileUpdate, saveBankAccount, updateMyProfile } from '../api/riders';
 import { setVerificationHandler } from '../api/client';
 import { RiderProfile } from '../types';
+import { errorMessage } from '../utils/actions';
 
 interface RiderProfileContextValue {
   profile: RiderProfile | null;
   loading: boolean;
+  /** Why the profile couldn't be read (only meaningful while `profile` is null — a later failed refresh keeps the last good one). */
+  loadError: string | null;
   /** Vehicle type is the marker for "has this rider finished onboarding". */
   needsOnboarding: boolean;
   /** False (fails open) until the backend ships `agreementRequired` on GET /riders/me. */
@@ -14,6 +17,7 @@ interface RiderProfileContextValue {
   needsReview: boolean;
   refresh: () => Promise<void>;
   update: (patch: ProfileUpdate) => Promise<void>;
+  saveBank: (input: BankAccountInput) => Promise<void>;
 }
 
 const RiderProfileContext = createContext<RiderProfileContextValue | undefined>(undefined);
@@ -21,11 +25,17 @@ const RiderProfileContext = createContext<RiderProfileContextValue | undefined>(
 export function RiderProfileProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<RiderProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Never rejects: callers (the review screen's poll, the agreement screen's onAccepted) ignore the result,
+  // and a failed read must not wipe a profile we already have.
   const refresh = useCallback(async () => {
     try {
       const p = await fetchMyProfile();
       setProfile(p);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -48,13 +58,18 @@ export function RiderProfileProvider({ children }: { children: React.ReactNode }
     setProfile(p);
   }, []);
 
+  const saveBank = useCallback(async (input: BankAccountInput) => {
+    const p = await saveBankAccount(input);
+    setProfile(p);
+  }, []);
+
   const value: RiderProfileContextValue = {
-    profile, loading,
+    profile, loading, loadError,
     needsOnboarding: !loading && profile != null && !profile.vehicleType,
     // Checked after onboarding, so a rider with no vehicle set never sees this first.
     needsAgreement: !loading && profile != null && !!profile.vehicleType && profile.agreementRequired,
     needsReview: !loading && profile != null && !!profile.vehicleType && !profile.agreementRequired && profile.verificationStatus === 'pending',
-    refresh, update,
+    refresh, update, saveBank,
   };
 
   return <RiderProfileContext.Provider value={value}>{children}</RiderProfileContext.Provider>;

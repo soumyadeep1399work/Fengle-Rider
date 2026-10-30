@@ -1,8 +1,30 @@
 import { apiFetch } from './client';
-import { Delivery, DeliveryItem, OrderStatus, PaymentMethod } from '../types';
+import { Delivery, DeliveryItem, OrderStatus, PaymentMethod, RiderPayoutBreakdown } from '../types';
 
 // Money columns arrive as decimal strings.
 const num = (v: unknown) => Number(v ?? 0);
+
+/** `rider_payout_breakdown` arrives as an object (or, defensively, a JSON string); null if absent or unreadable. */
+function mapBreakdown(raw: unknown): RiderPayoutBreakdown | null {
+  let b: any = raw;
+  if (typeof b === 'string') {
+    try {
+      b = JSON.parse(b);
+    } catch {
+      return null;
+    }
+  }
+  if (!b || typeof b !== 'object') return null;
+  return {
+    distanceKm: b.distance_km != null ? num(b.distance_km) : null,
+    basePayout: num(b.base_payout),
+    perKmRate: num(b.per_km_rate),
+    distancePay: num(b.distance_pay),
+    minPayout: num(b.min_payout),
+    minApplied: Boolean(b.min_applied),
+    incentive: num(b.incentive_per_delivery),
+  };
+}
 
 function mapDelivery(o: any): Delivery {
   const items: DeliveryItem[] = (o.items ?? [])
@@ -36,6 +58,9 @@ function mapDelivery(o: any): Delivery {
     restaurantLat: o.restaurant_lat != null ? num(o.restaurant_lat) : null,
     restaurantLng: o.restaurant_lng != null ? num(o.restaurant_lng) : null,
     customerPhone: o.customer_phone ?? null,
+    riderPayout: o.rider_payout != null ? num(o.rider_payout) : null,
+    estimatedPayout: o.estimated_rider_payout != null ? num(o.estimated_rider_payout) : null,
+    riderPayoutBreakdown: mapBreakdown(o.rider_payout_breakdown),
     items,
   };
 }

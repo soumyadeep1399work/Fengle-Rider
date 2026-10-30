@@ -33,7 +33,23 @@ export interface Delivery {
   restaurantLng: number | null;
   /** Real number, no masking vendor — same caveat as the rider's own phone shown to the customer. Null until the backend ships it (see reference-backend-dev-tools / project-rider-app-status). */
   customerPhone: string | null;
+  /** What this delivery pays, frozen by the server at delivery. Null until delivered (and for orders delivered before rider pay existed). */
+  riderPayout: number | null;
+  /** The server's estimate of what this delivery will pay (`estimated_rider_payout`), for an active order. Null until the backend sends it. */
+  estimatedPayout: number | null;
+  riderPayoutBreakdown: RiderPayoutBreakdown | null;
   items: DeliveryItem[];
+}
+
+/** How a frozen payout was worked out (`rider_payout_breakdown` on the order). */
+export interface RiderPayoutBreakdown {
+  distanceKm: number | null;
+  basePayout: number;
+  perKmRate: number;
+  distancePay: number;
+  minPayout: number;
+  minApplied: boolean;
+  incentive: number;
 }
 
 export type RiderStatus = 'active' | 'inactive' | 'suspended';
@@ -54,13 +70,47 @@ export interface RiderProfile {
   verificationStatus: 'pending' | 'approved' | 'denied';
   /** Why the photo was denied (shown on the agreement screen). */
   verificationDeniedReason: string | null;
+  /** KYC documents (Aadhaar etc.) uploaded on the partner portal. Null if the backend doesn't send it. */
+  documents: RiderDocuments | null;
+  documentsPortalUrl: string | null;
+  /** Where weekly payouts go. Masked by the server (only the last 4 digits); null until the rider adds one. */
+  bankAccount: BankAccount | null;
 }
+
+export interface BankAccount {
+  accountHolderName: string;
+  accountNumberLast4: string;
+  ifsc: string;
+  bankName: string | null;
+  upiId: string | null;
+  updatedAt: string | null;
+}
+
+export type DocumentsStatus = 'complete' | 'expiring' | 'pending' | 'rejected' | 'expired' | 'missing';
+
+export interface RiderDocuments {
+  status: DocumentsStatus;
+  /** Document types still needed, e.g. ['aadhaar']. */
+  missing: string[];
+  validUntil: string | null;
+  pendingCount: number;
+}
+
+export type LedgerReason =
+  | 'cod_collected'
+  | 'settlement_payout'
+  | 'settlement_deduction'
+  | 'order_refund'
+  | 'order_payment'
+  | 'manual_adjustment'
+  | 'cash_handover';
 
 export interface WalletLedgerEntry {
   id: number;
   entryType: 'credit' | 'debit';
   amount: number;
-  reason: 'cod_collected' | 'settlement_payout' | 'settlement_deduction' | 'order_refund' | 'order_payment' | 'manual_adjustment';
+  /** A LedgerReason, or any newer reason the backend adds — see utils/ledger.ts for the label. */
+  reason: string;
   notes: string | null;
   createdAt: string;
 }
