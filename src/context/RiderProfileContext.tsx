@@ -18,6 +18,11 @@ interface RiderProfileContextValue {
   refresh: () => Promise<void>;
   update: (patch: ProfileUpdate) => Promise<void>;
   saveBank: (input: BankAccountInput) => Promise<void>;
+  /**
+   * The agreement upload succeeded: open the next gate straight away from the server's answer instead of waiting
+   * on a second request, which on a weak connection left riders staring at a spinner after a successful submit.
+   */
+  markAgreementSubmitted: (verificationStatus?: 'pending' | 'approved') => void;
 }
 
 const RiderProfileContext = createContext<RiderProfileContextValue | undefined>(undefined);
@@ -63,13 +68,17 @@ export function RiderProfileProvider({ children }: { children: React.ReactNode }
     setProfile(p);
   }, []);
 
+  const markAgreementSubmitted = useCallback((verificationStatus: 'pending' | 'approved' = 'pending') => {
+    setProfile((p) => (p ? { ...p, agreementRequired: false, verificationStatus, verificationDeniedReason: null } : p));
+  }, []);
+
   const value: RiderProfileContextValue = {
     profile, loading, loadError,
     needsOnboarding: !loading && profile != null && !profile.vehicleType,
     // Checked after onboarding, so a rider with no vehicle set never sees this first.
     needsAgreement: !loading && profile != null && !!profile.vehicleType && profile.agreementRequired,
     needsReview: !loading && profile != null && !!profile.vehicleType && !profile.agreementRequired && profile.verificationStatus === 'pending',
-    refresh, update, saveBank,
+    refresh, update, saveBank, markAgreementSubmitted,
   };
 
   return <RiderProfileContext.Provider value={value}>{children}</RiderProfileContext.Provider>;

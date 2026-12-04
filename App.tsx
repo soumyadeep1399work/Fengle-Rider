@@ -20,6 +20,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { RiderProfileProvider, useRiderProfile } from './src/context/RiderProfileContext';
 import { DeliveryProvider, useDelivery } from './src/context/DeliveryContext';
 import BottomNav, { Tab } from './src/components/BottomNav';
+import TrackingConsent from './src/components/TrackingConsent';
 import LoginScreen from './src/screens/LoginScreen';
 import OnboardingProfileScreen from './src/screens/OnboardingProfileScreen';
 import AgreementScreen from './src/screens/AgreementScreen';
@@ -29,6 +30,7 @@ import HomeScreen from './src/screens/HomeScreen';
 import EarningsScreen from './src/screens/EarningsScreen';
 import HistoryScreen from './src/screens/HistoryScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
+import SupportScreen from './src/screens/SupportScreen';
 import TakeoverScreen from './src/screens/TakeoverScreen';
 import AssignmentScreen from './src/screens/AssignmentScreen';
 import { colors, fonts, status } from './src/theme';
@@ -60,6 +62,7 @@ function OnlineToggle() {
 
 function Shell() {
   const [tab, setTab] = useState<Tab>('home');
+  const [supportOpen, setSupportOpen] = useState(false);
   const { newAssignment, activeDelivery, assignmentViewOpen, closeAssignmentView } = useDelivery();
 
   useEffect(() => {
@@ -96,6 +99,16 @@ function Shell() {
     );
   }
 
+  // Support sits above the tabs (reachable from Home and Profile). A new delivery alert above still takes over the screen.
+  if (supportOpen) {
+    return (
+      <View style={styles.flex}>
+        <StatusBar style="dark" />
+        <SupportScreen onExit={() => setSupportOpen(false)} />
+      </View>
+    );
+  }
+
   return (
     <View style={styles.flex}>
       <StatusBar style="dark" />
@@ -104,10 +117,10 @@ function Shell() {
           <Text style={styles.title}>{TITLES[tab]}</Text>
           {tab === 'home' && <OnlineToggle />}
         </View>
-        {tab === 'home' && <HomeScreen />}
+        {tab === 'home' && <HomeScreen onOpenSupport={() => setSupportOpen(true)} />}
         {tab === 'earnings' && <EarningsScreen />}
         {tab === 'history' && <HistoryScreen />}
-        {tab === 'profile' && <ProfileScreen />}
+        {tab === 'profile' && <ProfileScreen onOpenSupport={() => setSupportOpen(true)} />}
       </SafeAreaView>
       <BottomNav tab={tab} onChange={setTab} homeAlert={!!activeDelivery && !assignmentViewOpen} />
     </View>
@@ -156,6 +169,7 @@ function ProfileGate() {
   return (
     <DeliveryProvider>
       <Shell />
+      <TrackingConsent />
     </DeliveryProvider>
   );
 }

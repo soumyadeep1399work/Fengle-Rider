@@ -11,7 +11,7 @@ import { usePullRefresh } from '../utils/usePullRefresh';
 const ACCOUNT_DELETION_URL = 'https://fengle.in/data-deletion.html';
 const VEHICLE_LABEL: Record<string, string> = { bike: 'Bike', scooter: 'Scooter', bicycle: 'Cycle', car: 'Car' };
 
-export default function ProfileScreen() {
+export default function ProfileScreen({ onOpenSupport }: { onOpenSupport: () => void }) {
   const { logout } = useAuth();
   const { profile, refresh: refreshProfile } = useRiderProfile();
   const [editing, setEditing] = useState(false);
@@ -35,7 +35,7 @@ export default function ProfileScreen() {
       hintColor: bank ? undefined : colors.gold,
       onPress: () => setBankOpen(true),
     },
-    { label: 'Support', onPress: () => Alert.alert('Support', 'Contact your onboarding admin for help.') },
+    { label: 'Support', hint: 'Call, WhatsApp or raise a complaint', onPress: onOpenSupport },
     // Google Play requires a way to request account deletion from inside the app.
     { label: 'Delete account', onPress: () => Linking.openURL(ACCOUNT_DELETION_URL).catch(() => {}) },
     { label: 'Log out', color: '#8E3A62', onPress: () => Alert.alert('Log out?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Log out', style: 'destructive', onPress: logout }]) },

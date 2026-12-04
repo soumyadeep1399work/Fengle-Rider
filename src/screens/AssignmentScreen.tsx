@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts } from '../theme';
 import { useDelivery } from '../context/DeliveryContext';
 import { Delivery } from '../types';
+import { ApiError } from '../api/client';
+import { formatTripDistance, tripDistance } from '../utils/geo';
 import { formatMoney } from '../utils/money';
 import { paymentLabel } from '../utils/deliveryFormat';
 import { errorMessage } from '../utils/actions';
@@ -11,10 +13,14 @@ import { openMapsDirections } from '../utils/navigate';
 import { expectedEarning } from '../utils/earnings';
 import Button from '../components/Button';
 import DeliverySheet from '../components/DeliverySheet';
+import TrackingBanner from '../components/TrackingBanner';
 import { BackIcon } from '../components/Icons';
 import { usePullRefresh } from '../utils/usePullRefresh';
 
+type Step = 'to_restaurant' | 'at_restaurant' | 'to_customer' | 'at_customer';
+
 interface Stage {
+  step: Step;
   stageLabel: string;
   locationLabel: string;
   locationName: string | null;
@@ -24,39 +30,50 @@ interface Stage {
   primaryLabel: string;
 }
 
-function stageFor(d: Delivery): Stage {
+/**
+ * The delivery steps: head to the restaurant (Reached restaurant) -> collect the food (Picked up) -> head to the customer
+ * (Reached customer) -> hand over with the customer's code (Confirm delivery). `arrived` carries arrivals already recorded on
+ * this phone, for when the server hasn't answered yet (or is an older version without the arrival buttons).
+ */
+function stageFor(d: Delivery, arrived: { restaurant: boolean; customer: boolean }): Stage {
   if (d.status === 'accepted') {
+    const atRestaurant = !!d.reachedRestaurantAt || arrived.restaurant;
     return {
-      stageLabel: 'To restaurant',
+      step: atRestaurant ? 'at_restaurant' : 'to_restaurant',
+      stageLabel: atRestaurant ? 'At restaurant' : 'To restaurant',
       locationLabel: 'Pick up from',
       locationName: d.restaurantName,
       locationAddress: d.restaurantAddress,
       lat: d.restaurantLat,
       lng: d.restaurantLng,
-      primaryLabel: 'Mark Picked Up',
+      primaryLabel: atRestaurant ? 'Picked up' : 'Reached restaurant',
     };
   }
+  const atCustomer = !!d.reachedCustomerAt || arrived.customer;
   return {
-    stageLabel: 'To customer',
+    step: atCustomer ? 'at_customer' : 'to_customer',
+    stageLabel: atCustomer ? 'At customer' : 'To customer',
     locationLabel: 'Deliver to',
-    // The backend never sends a customer name to the rider, only the address —
-    // same gap as the Restaurant app (see project-restaurant-app-status memory).
-    locationName: null,
+    // The customer's name, building/floor, landmark and instructions come with the order once it is picked up.
+    locationName: d.customerName,
     locationAddress: d.deliveryAddress,
     lat: d.deliveryLat,
     lng: d.deliveryLng,
-    primaryLabel: d.status === 'picked_up' ? 'Mark On the Way' : 'Confirm delivery',
+    primaryLabel: atCustomer ? 'Confirm delivery' : 'Reached customer',
   };
 }
 
 export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
-  const { closeAssignmentView, markPickedUp, markOnTheWay, markDelivered, refresh } = useDelivery();
+  const { closeAssignmentView, markPickedUp, markOnTheWay, markReachedRestaurant, markReachedCustomer, markDelivered, refresh } = useDelivery();
   const pullRefresh = usePullRefresh(refresh);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [deliverOpen, setDeliverOpen] = useState(false);
+  const [arrived, setArrived] = useState({ restaurant: false, customer: false });
 
-  const stage = stageFor(delivery);
+  const stage = stageFor(delivery, arrived);
+  const trip = tripDistance(delivery);
+  const customerStep = stage.step === 'to_customer' || stage.step === 'at_customer';
   const earning = expectedEarning(delivery);
   // Only on the "to customer" leg — the customer's phone has no reason to
   // exist on the "to restaurant" one, and the backend doesn't send it there.
@@ -78,9 +95,26 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
     }
   }
 
+  // An older server has no arrival routes (404): don't strand the rider, just carry on to the next step on this phone.
+  async function recordArrival(kind: 'restaurant' | 'customer') {
+    try {
+      await (kind === 'restaurant' ? markReachedRestaurant(delivery.id) : markReachedCustomer(delivery.id));
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+    }
+    setArrived((a) => ({ ...a, [kind]: true }));
+  }
+
   function onPrimaryAction() {
-    if (delivery.status === 'accepted') return run(() => markPickedUp(delivery.id));
-    if (delivery.status === 'picked_up') return run(() => markOnTheWay(delivery.id));
+    if (stage.step === 'to_restaurant') return run(() => recordArrival('restaurant'));
+    if (stage.step === 'at_restaurant') return run(() => markPickedUp(delivery.id));
+    if (stage.step === 'to_customer') {
+      // "On the way" normally follows pickup by itself; if that call was missed, do it now so delivery is possible.
+      return run(async () => {
+        if (delivery.status === 'picked_up') await markOnTheWay(delivery.id);
+        await recordArrival('customer');
+      });
+    }
     // Delivery always goes through the sheet: it collects the customer's code (and the COD cash confirmation).
     return setDeliverOpen(true);
   }
@@ -95,9 +129,17 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
           <Text style={styles.headerTitle}>Order #{delivery.id}</Text>
         </View>
         <ScrollView style={styles.flex} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+          <TrackingBanner />
           <View style={styles.stageChip}>
             <Text style={styles.stageChipText}>{stage.stageLabel}</Text>
           </View>
+          {(stage.step === 'to_restaurant' || stage.step === 'at_restaurant') && (
+            <View style={styles.orderCard}>
+              <Text style={styles.orderCardLabel}>Order number</Text>
+              <Text style={styles.orderCardNumber}>#{delivery.id}</Text>
+              <Text style={styles.orderCardNote}>Check this number with the kitchen before you take the food.</Text>
+            </View>
+          )}
           {delivery.isClubbed && <Text style={styles.club}>Clubbed pickup — {delivery.categoriesLabel}, one kitchen</Text>}
 
           <View style={styles.locationCard}>
@@ -106,7 +148,44 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
             <Text style={styles.locationAddress}>
               {stage.locationAddress ?? (stage.locationLabel === 'Pick up from' ? "Kitchen address isn't available yet — check with support if you can't find it." : '')}
             </Text>
+            {customerStep && !!delivery.deliveryBuilding && (
+              <Text style={styles.locationExtra}>
+                <Text style={styles.locationExtraLabel}>Flat / building / floor: </Text>
+                {delivery.deliveryBuilding}
+              </Text>
+            )}
+            {customerStep && !!delivery.deliveryLandmark && (
+              <Text style={styles.locationExtra}>
+                <Text style={styles.locationExtraLabel}>Landmark: </Text>
+                {delivery.deliveryLandmark}
+              </Text>
+            )}
           </View>
+
+          {customerStep && !!delivery.deliveryInstructions && (
+            <View style={styles.instructions}>
+              <Text style={styles.instructionsLabel}>Delivery instructions</Text>
+              <Text style={styles.instructionsText}>{delivery.deliveryInstructions}</Text>
+            </View>
+          )}
+
+          {canCallCustomer && (
+            <Pressable onPress={callCustomer} style={styles.phoneRow} accessibilityRole="link">
+              <Text style={styles.phoneLabel}>Customer phone</Text>
+              <Text style={styles.phoneValue}>{delivery.customerPhone}</Text>
+            </Pressable>
+          )}
+
+          {trip != null && (
+            <View style={styles.tripRow}>
+              <Text style={styles.tripLabel}>Restaurant to customer</Text>
+              <Text style={styles.tripValue}>
+                {formatTripDistance(trip)}
+                {delivery.routeDurationMin != null && !trip.approx ? ` · ${Math.round(delivery.routeDurationMin)} min` : ''}
+              </Text>
+              <Text style={styles.tripNote}>{trip.approx ? 'Approximate straight-line distance' : 'Distance by road'}</Text>
+            </View>
+          )}
 
           {earning != null && (
             <View style={styles.earningCard}>
@@ -142,7 +221,7 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
               color={colors.primaryMid}
               height={48}
               disabled={stage.lat == null && !stage.locationAddress}
-              onPress={() => openMapsDirections({ lat: stage.lat, lng: stage.lng, address: stage.locationAddress })}
+              onPress={() => openMapsDirections({ lat: stage.lat, lng: stage.lng, address: stage.locationAddress, label: stage.locationLabel })}
               style={canCallCustomer ? styles.flex : undefined}
             />
             {canCallCustomer && (
@@ -156,7 +235,10 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
         <DeliverySheet
           codAmount={delivery.paymentMethod === 'cod' ? delivery.grandTotal : undefined}
           onClose={() => setDeliverOpen(false)}
-          onConfirm={(code) => markDelivered(delivery.id, code, delivery.paymentMethod === 'cod' ? delivery.grandTotal : undefined)}
+          onConfirm={async (code) => {
+            if (delivery.status === 'picked_up') await markOnTheWay(delivery.id);
+            await markDelivered(delivery.id, code, delivery.paymentMethod === 'cod' ? delivery.grandTotal : undefined);
+          }}
         />
       )}
     </View>
@@ -165,6 +247,22 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  locationExtra: { marginTop: 6, fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19, color: colors.body },
+  locationExtraLabel: { fontFamily: fonts.bodyBold, color: colors.mutedLight },
+  instructions: { marginTop: 10, padding: 14, borderRadius: 14, backgroundColor: colors.goldChipBg, borderWidth: 1, borderColor: '#F0DCAE' },
+  instructionsLabel: { fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: colors.goldChipText },
+  instructionsText: { marginTop: 4, fontFamily: fonts.bodyBold, fontSize: 14.5, lineHeight: 21, color: colors.ink },
+  phoneRow: { marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.borderAlt, backgroundColor: colors.surface },
+  phoneLabel: { fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: colors.mutedLight },
+  phoneValue: { fontFamily: fonts.bodyExtraBold, fontSize: 15, color: colors.veg },
+  orderCard: { marginTop: 10, padding: 16, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center' },
+  orderCardLabel: { fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1.4, textTransform: 'uppercase', color: 'rgba(255,248,244,0.75)' },
+  orderCardNumber: { marginTop: 2, fontFamily: fonts.heading, fontSize: 40, letterSpacing: -1, color: colors.surfaceCream },
+  orderCardNote: { marginTop: 4, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: 'rgba(255,248,244,0.85)', textAlign: 'center' },
+  tripRow: { marginTop: 10, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.borderAlt, backgroundColor: colors.surface },
+  tripLabel: { fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: colors.mutedLight },
+  tripValue: { marginTop: 4, fontFamily: fonts.bodyExtraBold, fontSize: 20, color: colors.ink },
+  tripNote: { marginTop: 2, fontFamily: fonts.body, fontSize: 12, color: colors.bodyMuted },
   safe: { flex: 1, backgroundColor: colors.surfaceAlt },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.borderAlt },
   backBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(37,28,33,0.06)', alignItems: 'center', justifyContent: 'center' },

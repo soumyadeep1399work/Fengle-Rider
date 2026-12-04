@@ -3,6 +3,7 @@ import { Image, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, Vie
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts, status } from '../theme';
 import Button from '../components/Button';
+import SupportContactCard from '../components/SupportContactCard';
 import { useAuth } from '../context/AuthContext';
 import { requestOtp, verifyOtp } from '../api/auth';
 import { errorMessage } from '../utils/actions';
@@ -23,6 +24,7 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(0);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -118,6 +120,11 @@ export default function LoginScreen() {
           )}
 
           {!!error && <Text style={styles.error}>{error}</Text>}
+
+          <Text style={styles.helpLink} onPress={() => setHelpOpen((v) => !v)}>
+            {helpOpen ? 'Hide help' : 'Can’t log in? Contact Fengle'}
+          </Text>
+          {helpOpen && <SupportContactCard />}
         </View>
 
         <View style={styles.footer}>
@@ -148,6 +155,7 @@ const styles = StyleSheet.create({
   linkRow: { marginTop: 14, flexDirection: 'row', justifyContent: 'space-between' },
   link: { fontFamily: fonts.bodyBold, fontSize: 12.5, color: colors.primaryMid },
   linkOff: { color: colors.mutedLight },
+  helpLink: { marginTop: 22, fontFamily: fonts.bodyBold, fontSize: 12.5, color: colors.primaryMid },
   error: { marginTop: 14, fontFamily: fonts.bodyBold, fontSize: 12.5, color: status.alert },
   footer: { paddingHorizontal: 26, paddingBottom: 26 },
 });

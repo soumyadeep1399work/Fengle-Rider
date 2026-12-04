@@ -96,9 +96,35 @@ export function setAvailability(status: RiderStatus) {
   return apiFetch<{ message: string }>('/riders/me/availability', { method: 'PATCH', body: { status } });
 }
 
-// Foreground-only ping (no background GPS in Phase 1 — CLAUDE.md). A rider
+// The once-a-minute ping while online with nothing to deliver (during a delivery utils/tracking.ts takes over). A rider
 // needs at least one successful ping before they're eligible for auto-assignment
 // (autoAssignRider filters on last_known_lat/lng being non-null).
 export function updateLocation(lat: number, lng: number) {
   return apiFetch<{ message: string }>('/riders/me/location', { method: 'PATCH', body: { lat, lng } });
+}
+
+export interface LiveFix {
+  lat: number;
+  lng: number;
+  heading: number | null;
+  speed: number | null;
+  accuracy: number | null;
+  /** The phone's time for this position; the server ignores one that arrives out of order. */
+  recordedAt: string;
+}
+
+/** One position during a delivery, for the customer's live map. */
+export function sendLiveLocation(fix: LiveFix) {
+  return apiFetch<{ message: string }>('/riders/me/location', {
+    method: 'PATCH',
+    timeoutMs: 10000,
+    body: {
+      lat: fix.lat,
+      lng: fix.lng,
+      ...(fix.heading != null ? { heading: fix.heading } : {}),
+      ...(fix.speed != null ? { speed: fix.speed } : {}),
+      ...(fix.accuracy != null ? { accuracy: fix.accuracy } : {}),
+      recorded_at: fix.recordedAt,
+    },
+  });
 }

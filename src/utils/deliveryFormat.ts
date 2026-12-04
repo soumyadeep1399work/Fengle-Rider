@@ -61,3 +61,21 @@ export function statusStyle(s: OrderStatus): StatusStyle {
 
 /** "Pick up" stage is 'accepted' (assigned, not yet collected) or 'picked_up'/'on_the_way' means "deliver". */
 export const isPickupStage = (d: Pick<Delivery, 'status'>) => d.status === 'accepted';
+
+/**
+ * The END of an address (locality, city, pin): enough to tell a rider roughly where a delivery goes before they have picked
+ * up, without the house or flat. At most ~40 characters, "…" in front when cut. Mirrors what the server puts in the new-delivery push.
+ */
+export function shortArea(address: string | null | undefined): string {
+  const text = (address ?? '').trim();
+  if (!text) return '';
+  const parts = text.split(',').map((p) => p.trim()).filter(Boolean);
+  let out = '';
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const next = out ? `${parts[i]}, ${out}` : parts[i];
+    if (next.length > 40 && out) break;
+    out = next;
+    if (out.length >= 40) break;
+  }
+  return out.length > 40 ? `…${out.slice(out.length - 39)}` : out === text ? out : `…${out}`;
+}

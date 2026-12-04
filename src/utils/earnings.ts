@@ -1,6 +1,6 @@
 import { Delivery } from '../types';
 import { fetchRate } from '../api/riders';
-import { haversineDistanceKm } from './geo';
+import { tripDistance } from './geo';
 
 // What a delivery pays is set by an admin and FROZEN on the order when it's delivered
 // (`rider_payout`) — that figure is the real one, and is what the app shows once it exists.
@@ -36,9 +36,11 @@ export async function loadRate(): Promise<void> {
 }
 
 /** A forecast; null when the delivery has no restaurant coordinates. */
-export function estimateEarning(d: Pick<Delivery, 'restaurantLat' | 'restaurantLng' | 'deliveryLat' | 'deliveryLng'>): number | null {
-  if (d.restaurantLat == null || d.restaurantLng == null) return null;
-  const km = haversineDistanceKm(d.restaurantLat, d.restaurantLng, d.deliveryLat, d.deliveryLng);
+export function estimateEarning(d: Pick<Delivery, 'restaurantLat' | 'restaurantLng' | 'deliveryLat' | 'deliveryLng'> & Partial<Pick<Delivery, 'routeDistanceKm' | 'routeSource'>>): number | null {
+  // Rider pay follows the server's road distance; the straight-line figure is only a fallback for an order that has none yet.
+  const trip = tripDistance(d);
+  if (!trip) return null;
+  const km = trip.km;
   const distancePay = tierKm > 0 ? ratePerKm * Math.min(km, tierKm) + ratePerKmAfterTier * Math.max(0, km - tierKm) : ratePerKm * km;
   return round2(Math.max(minEarningPerDelivery, round2(basePayout + distancePay)) + incentivePerDelivery);
 }

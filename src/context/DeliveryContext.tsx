@@ -1,10 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as Location from 'expo-location';
-import { fetchMyDeliveries, markDelivered as apiMarkDelivered, markOnTheWay as apiMarkOnTheWay, markPickedUp as apiMarkPickedUp } from '../api/orders';
+import {
+  acknowledgeDelivery, fetchMyDeliveries, markDelivered as apiMarkDelivered, markOnTheWay as apiMarkOnTheWay, markPickedUp as apiMarkPickedUp,
+  markReachedCustomer as apiMarkReachedCustomer, markReachedRestaurant as apiMarkReachedRestaurant,
+} from '../api/orders';
+import { getArrivalFix } from '../utils/arrival';
 import { setAvailability, updateLocation } from '../api/riders';
 import { Delivery, RiderStatus } from '../types';
 import { loadRate } from '../utils/earnings';
+import { clearDeliveryNotifications } from '../utils/deliveryAlert';
+import { subscribeDeliveryPush } from '../utils/push';
+import { ACTIVE_STATUSES, TrackingState } from '../utils/tracking';
+import { useDeliveryTracking } from './useDeliveryTracking';
 import { useRiderProfile } from './RiderProfileContext';
 
 // No push notifications yet (needs FCM + a real build), so a new assignment is
@@ -13,8 +21,6 @@ const POLL_MS = 8000;
 // Keeps last_known_lat/lng fresh while online: autoAssignRider only considers
 // riders with a non-null last_known_lat/lng, so a stale ping means no new work.
 const LOCATION_PING_MS = 60000;
-
-const ACTIVE_STATUSES = ['accepted', 'picked_up', 'on_the_way'] as const;
 
 interface DeliveryContextValue {
   loading: boolean;
@@ -35,9 +41,22 @@ interface DeliveryContextValue {
   /** Set right after a delivery is completed: what the server froze as this delivery's payout. */
   earnedNotice: { orderId: number; amount: number } | null;
   dismissEarnedNotice: () => void;
+  /** Live location sharing for the delivery in hand ('off' when there is none). */
+  tracking: TrackingState;
+  /** Sharing was on, but nothing reached the server for a while (usually the phone's battery saver). */
+  trackingInterrupted: boolean;
+  /** Show the explanation the rider accepts before location sharing is first used. */
+  consentVisible: boolean;
+  acceptTracking: () => Promise<void>;
+  dismissConsent: () => void;
+  /** The tap on the "location sharing" warning: asks again, opens settings or retries. */
+  fixTracking: () => Promise<void>;
   refresh: () => Promise<void>;
   markPickedUp: (id: number) => Promise<void>;
   markOnTheWay: (id: number) => Promise<void>;
+  /** Records arrival (GPS + time, or a manual arrival when GPS isn't available). */
+  markReachedRestaurant: (id: number) => Promise<void>;
+  markReachedCustomer: (id: number) => Promise<void>;
   markDelivered: (id: number, deliveryOtp: string, codAmountCollected?: number) => Promise<void>;
 }
 
@@ -54,6 +73,8 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
   const [togglingOnline, setTogglingOnline] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  // True once the server has actually answered: an empty list before that doesn't mean "no delivery".
+  const [loadedOk, setLoadedOk] = useState(false);
 
   const [alertedIds, setAlertedIds] = useState<Set<number>>(new Set());
   const [assignmentViewOpen, setAssignmentViewOpen] = useState(false);
@@ -65,6 +86,7 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     try {
       const next = await fetchMyDeliveries();
       setDeliveries(next);
+      setLoadedOk(true);
       setLoadError(null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : 'Could not load deliveries.');
@@ -89,8 +111,11 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refresh]);
 
+  // A new-delivery push while the app is open: re-read now so the full-screen alert appears immediately.
+  useEffect(() => subscribeDeliveryPush(() => { refresh(); }), [refresh]);
+
   const activeDelivery = useMemo(
-    () => deliveries.find((d) => (ACTIVE_STATUSES as readonly string[]).includes(d.status)) ?? null,
+    () => deliveries.find((d) => ACTIVE_STATUSES.includes(d.status)) ?? null,
     [deliveries]
   );
   const historyDeliveries = useMemo(
@@ -120,7 +145,17 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     if (!activeDelivery) return;
     setAlertedIds((s) => new Set(s).add(activeDelivery.id));
     setAssignmentViewOpen(true);
+    // The rider reacted: silence the notification and stop the server's repeating reminders (best-effort; an older server has no such route).
+    clearDeliveryNotifications();
+    acknowledgeDelivery(activeDelivery.id).catch(() => {});
   }, [activeDelivery]);
+
+  const {
+    tracking, trackingRef, trackingInterrupted, consentNeeded, consentDismissed, acceptTracking, dismissConsent, fixTracking,
+  } = useDeliveryTracking(activeDelivery?.id ?? null, loadedOk);
+  // The explanation shows before the first use: when going online (calm, app on screen) or with a delivery in hand, but never
+  // over the new-delivery alarm.
+  const consentVisible = consentNeeded && !consentDismissed && !newAssignment && (online || !!activeDelivery);
 
   const pingLocation = useCallback(async () => {
     try {
@@ -161,14 +196,39 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     // Opened already online (the server kept the status): refresh the position straight away rather than after a minute.
     pingLocation();
     const id = setInterval(() => {
-      if (AppState.currentState === 'active') pingLocation();
+      // During a delivery the live sharing already sends the position every few seconds.
+      const sharing = trackingRef.current === 'sharing' || trackingRef.current === 'imprecise';
+      if (AppState.currentState === 'active' && !sharing) pingLocation();
     }, LOCATION_PING_MS);
     return () => clearInterval(id);
-  }, [online, pingLocation]);
+  }, [online, pingLocation, trackingRef]);
 
+  // The rider only taps "Picked up": the order then moves to "on the way" by itself (the customer still sees both steps). If that second
+  // call fails the order stays "picked up" and markReachedCustomer/markDelivered retry it, so a flaky signal can't strand the delivery.
   const markPickedUp = useCallback(
     async (id: number) => {
       await apiMarkPickedUp(id);
+      try {
+        await apiMarkOnTheWay(id);
+      } catch {
+        /* retried before delivery */
+      }
+      await refresh();
+    },
+    [refresh]
+  );
+
+  const markReachedRestaurant = useCallback(
+    async (id: number) => {
+      await apiMarkReachedRestaurant(id, await getArrivalFix());
+      await refresh();
+    },
+    [refresh]
+  );
+
+  const markReachedCustomer = useCallback(
+    async (id: number) => {
+      await apiMarkReachedCustomer(id, await getArrivalFix());
       await refresh();
     },
     [refresh]
@@ -204,7 +264,8 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     activeDelivery, historyDeliveries, newAssignment, acknowledgeAssignment,
     assignmentViewOpen, openAssignmentView: () => setAssignmentViewOpen(true), closeAssignmentView: () => setAssignmentViewOpen(false),
     earnedNotice, dismissEarnedNotice: () => setEarnedNotice(null),
-    refresh, markPickedUp, markOnTheWay, markDelivered,
+    tracking, trackingInterrupted, consentVisible, acceptTracking, dismissConsent, fixTracking,
+    refresh, markPickedUp, markOnTheWay, markReachedRestaurant, markReachedCustomer, markDelivered,
   };
 
   return <DeliveryContext.Provider value={value}>{children}</DeliveryContext.Provider>;

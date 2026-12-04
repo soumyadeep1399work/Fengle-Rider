@@ -61,6 +61,18 @@ function mapDelivery(o: any): Delivery {
     riderPayout: o.rider_payout != null ? num(o.rider_payout) : null,
     estimatedPayout: o.estimated_rider_payout != null ? num(o.estimated_rider_payout) : null,
     riderPayoutBreakdown: mapBreakdown(o.rider_payout_breakdown),
+    routeDistanceKm: o.route_distance_km != null ? num(o.route_distance_km) : null,
+    routeDurationMin: o.route_duration_min != null ? num(o.route_duration_min) : null,
+    routeSource: o.route_source === 'road' || o.route_source === 'estimate' || o.route_source === 'straight' ? o.route_source : null,
+    customerName: o.customer_name ?? null,
+    deliveryBuilding: o.delivery_building ?? null,
+    deliveryLandmark: o.delivery_landmark ?? null,
+    deliveryInstructions: o.delivery_instructions ?? null,
+    deliveryArea: o.delivery_area ?? null,
+    // An older server doesn't say: it never hid anything, so treat anything past pickup as visible.
+    customerDetailsVisible: o.customer_details_visible != null ? Boolean(o.customer_details_visible) : o.status === 'picked_up' || o.status === 'on_the_way',
+    reachedRestaurantAt: o.reached_restaurant_at ?? null,
+    reachedCustomerAt: o.reached_customer_at ?? null,
     items,
   };
 }
@@ -69,6 +81,38 @@ function mapDelivery(o: any): Delivery {
 export async function fetchMyDeliveries(): Promise<Delivery[]> {
   const { orders } = await apiFetch<{ orders: any[] }>('/orders');
   return orders.map(mapDelivery);
+}
+
+/** Just the statuses of the orders this rider is currently carrying (empty = none). Used by the background location task. */
+export async function fetchActiveOrderStatuses(): Promise<string[]> {
+  const { orders } = await apiFetch<{ orders: { status: string }[] }>('/riders/me/orders', { timeoutMs: 10000 });
+  return orders.map((o) => o.status);
+}
+
+/** Tells the server the rider has seen the new-delivery alert, which stops the repeating reminders. A 404 just means an older server. */
+export function acknowledgeDelivery(id: number) {
+  return apiFetch<{ message: string }>(`/orders/${id}/rider-acknowledge`, { method: 'POST', body: {} });
+}
+
+/** Where the phone was when the rider pressed an arrival button; null/absent when GPS wasn't available (a manual arrival). */
+export interface ArrivalFix {
+  lat: number;
+  lng: number;
+  accuracyM: number | null;
+}
+
+function arrivalBody(fix: ArrivalFix | null) {
+  return fix
+    ? { lat: fix.lat, lng: fix.lng, ...(fix.accuracyM != null ? { accuracy_m: Math.round(fix.accuracyM) } : {}) }
+    : { manual: true };
+}
+
+export function markReachedRestaurant(id: number, fix: ArrivalFix | null) {
+  return apiFetch<{ message?: string }>(`/orders/${id}/reached-restaurant`, { method: 'POST', body: arrivalBody(fix) });
+}
+
+export function markReachedCustomer(id: number, fix: ArrivalFix | null) {
+  return apiFetch<{ message?: string }>(`/orders/${id}/reached-customer`, { method: 'POST', body: arrivalBody(fix) });
 }
 
 export function markPickedUp(id: number) {

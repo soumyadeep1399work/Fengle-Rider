@@ -1,3 +1,5 @@
+import { Delivery } from '../types';
+
 // Mirrors fengle-backend/src/utils/geo.js's haversineDistanceKm exactly, so the
 // client-side distance shown on the assignment screen matches what the server
 // used to compute eta_minutes at pickup.
@@ -14,4 +16,24 @@ export function haversineDistanceKm(lat1: number, lng1: number, lat2: number, ln
 
 export function formatDistance(km: number): string {
   return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
+}
+
+export interface TripDistance {
+  km: number;
+  /** True when this is NOT a confirmed road distance (no routing service yet, a fallback estimate, or the server sent none) — show it as approximate. */
+  approx: boolean;
+}
+
+/**
+ * The kitchen -> customer distance to show a rider. The server's road distance whenever it has one; otherwise the straight-line
+ * distance, flagged approximate so it is never presented as the real route.
+ */
+export function tripDistance(d: Pick<Delivery, 'restaurantLat' | 'restaurantLng' | 'deliveryLat' | 'deliveryLng'> & Partial<Pick<Delivery, 'routeDistanceKm' | 'routeSource'>>): TripDistance | null {
+  if (d.routeDistanceKm != null) return { km: d.routeDistanceKm, approx: d.routeSource !== 'road' };
+  if (d.restaurantLat == null || d.restaurantLng == null) return null;
+  return { km: haversineDistanceKm(d.restaurantLat, d.restaurantLng, d.deliveryLat, d.deliveryLng), approx: true };
+}
+
+export function formatTripDistance(t: TripDistance): string {
+  return `${t.approx ? '~' : ''}${formatDistance(t.km)}`;
 }

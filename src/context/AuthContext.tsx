@@ -4,6 +4,7 @@ import { AuthUser, fetchSession, logoutRequest } from '../api/auth';
 import { setAvailability } from '../api/riders';
 import { clearSession, loadStoredSession, saveSession } from '../api/token';
 import { forgetPushToken, getRegisteredPushToken, registerForPushNotifications } from '../utils/push';
+import { stopTracking } from '../utils/tracking';
 
 interface AuthContextValue {
   isLoading: boolean;
@@ -33,7 +34,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const stored = await loadStoredSession<AuthUser>();
-        if (!stored) return;
+        if (!stored) {
+          stopTracking(); // signed out: nothing may keep sharing
+          return;
+        }
         try {
           const { user: fresh } = await fetchSession(6000);
           // A token from another account type (e.g. left over from a different app) isn't ours.
@@ -48,6 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (!tokenRejected && stored.user) {
             if (!cancelled) applyUser(stored.user);
           } else {
+            await stopTracking();
             await clearSession();
           }
         }
@@ -65,6 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUnauthorizedHandler(() => {
       if (!userRef.current) return;
       forgetPushToken();
+      stopTracking();
       clearSession();
       applyUser(null);
     });
@@ -81,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    await stopTracking();
     // A logged-out rider must not stay available for new deliveries. This needs the token, so it goes first;
     // it is best-effort and capped so a bad connection can't hold the logout up.
     if (userRef.current?.type === 'rider') {

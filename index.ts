@@ -1,3 +1,5 @@
+// Defines the background location task; must load before the app so Android can run it with no screen.
+import './src/utils/tracking';
 import { registerRootComponent } from 'expo';
 
 import App from './App';

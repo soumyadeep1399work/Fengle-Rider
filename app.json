@@ -10,7 +10,7 @@
     "backgroundColor": "#4B18A6",
     "android": {
       "package": "com.fengle.rider",
-      "versionCode": 3,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#4B18A6",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -46,7 +46,9 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Fengle Rider uses your location to find nearby deliveries and guide you to pickup/drop points."
+          "locationAlwaysAndWhenInUsePermission": "Fengle Rider uses your location to find nearby deliveries and guide you to pickup/drop points.",
+          "isAndroidForegroundServiceEnabled": true,
+          "isAndroidBackgroundLocationEnabled": false
         }
       ],
       [
@@ -54,7 +56,10 @@
         {
           "icon": "./assets/fengle-wordmark.png",
           "color": "#4B18A6",
-          "defaultChannel": "orders"
+          "defaultChannel": "orders",
+          "sounds": [
+            "./assets/sounds/new_delivery.wav"
+          ]
         }
       ],
       [
@@ -62,6 +67,14 @@
         {
           "cameraPermission": "Fengle Rider uses the camera to take your verification photo for the rider agreement.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
         }
       ]
     ],

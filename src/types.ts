@@ -38,6 +38,26 @@ export interface Delivery {
   /** The server's estimate of what this delivery will pay (`estimated_rider_payout`), for an active order. Null until the backend sends it. */
   estimatedPayout: number | null;
   riderPayoutBreakdown: RiderPayoutBreakdown | null;
+  /** Kitchen -> drop-off by ROAD, worked out by the server (the distance rider pay follows). Null until the server sends it. */
+  routeDistanceKm: number | null;
+  routeDurationMin: number | null;
+  /** 'road' = a real route; 'estimate' = the routing service failed and the server padded the straight line; 'straight' = no routing service is set up yet. */
+  routeSource: 'road' | 'estimate' | 'straight' | null;
+  /**
+   * Customer details the server only releases once the order is picked up (and hides again after delivery). Before that,
+   * deliveryAddress is just the area and these are null.
+   */
+  customerName: string | null;
+  deliveryBuilding: string | null;
+  deliveryLandmark: string | null;
+  deliveryInstructions: string | null;
+  /** The area of the drop-off (end of the address), always available. */
+  deliveryArea: string | null;
+  /** False while the server is still holding the customer's details back. */
+  customerDetailsVisible: boolean;
+  /** When the rider marked arrival (server clock). Null until they do. */
+  reachedRestaurantAt: string | null;
+  reachedCustomerAt: string | null;
   items: DeliveryItem[];
 }
 
@@ -113,4 +133,49 @@ export interface WalletLedgerEntry {
   reason: string;
   notes: string | null;
   createdAt: string;
+}
+
+// ---- Support (complaints with a reference number, status and a reply thread) ----------------------------------------------
+
+export type SupportCategory = 'order_issue' | 'payment_settlement' | 'technical' | 'login_problem' | 'complaint' | 'other';
+
+export type SupportStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface SupportTicket {
+  id: number;
+  /** The complaint number the rider quotes, e.g. "FPS-…". */
+  reference: string;
+  category: SupportCategory;
+  orderId: number | null;
+  status: SupportStatus;
+  /** The complaint's first message. */
+  message: string;
+  messageCount: number;
+  /** Who wrote last: 'admin' means Fengle has replied and is waiting on the rider. */
+  lastMessageBy: 'partner' | 'admin';
+  lastMessageAt: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface SupportAttachment {
+  id: number;
+  name: string;
+  contentType: string;
+  size: number;
+}
+
+export interface SupportMessage {
+  id: number;
+  author: 'partner' | 'admin';
+  body: string;
+  createdAt: string;
+  attachments: SupportAttachment[];
+}
+
+export interface SupportContact {
+  phone: string | null;
+  whatsapp: string | null;
+  email: string | null;
+  hours: string | null;
 }

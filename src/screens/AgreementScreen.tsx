@@ -1,12 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts, status } from '../theme';
-import { submitAgreement } from '../api/agreement';
+import { AGREEMENT_VERSION, submitAgreement } from '../api/agreement';
 import { useAuth } from '../context/AuthContext';
+import { useRiderProfile } from '../context/RiderProfileContext';
 import { errorMessage } from '../utils/actions';
-import { takeSelfie } from '../utils/photo';
+import { recoverPendingSelfie, takeSelfie } from '../utils/photo';
 import Button from '../components/Button';
+
+// Remembers that the rider already read and ticked the agreement, so if Android closes the app while the camera is
+// open they land back on the photo step instead of having to start over.
+const CONFIRMED_KEY = `fengle.rider.agreementConfirmed.v${AGREEMENT_VERSION}`;
+// How far from the bottom still counts as "read it all" (phones round sizes, and a fling can stop a few pixels short).
+const END_SLACK = 40;
 
 // TODO(client): placeholder terms — the client must supply the real legal
 // text before launch (same status as the invoice issuer fields).
@@ -48,17 +56,59 @@ const bannerStyles = StyleSheet.create({
 
 export default function AgreementScreen({ onAccepted, deniedReason }: { onAccepted: () => void; deniedReason?: string | null }) {
   const { logout } = useAuth();
+  const { markAgreementSubmitted } = useRiderProfile();
   const [step, setStep] = useState<Step>('terms');
   const [scrolledToEnd, setScrolledToEnd] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [selfieUri, setSelfieUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const sizes = useRef({ view: 0, content: 0 });
 
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
     if (scrolledToEnd) return;
     const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
-    if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 24) setScrolledToEnd(true);
+    if (contentOffset.y + layoutMeasurement.height >= contentSize.height - END_SLACK) setScrolledToEnd(true);
+  }
+
+  // On a tall screen or a small text size the whole agreement fits without scrolling, so no scroll event ever fires and
+  // the checkbox would stay locked forever. If it all fits, it counts as read.
+  function checkFits() {
+    const { view, content } = sizes.current;
+    if (view > 0 && content > 0 && content <= view + END_SLACK) setScrolledToEnd(true);
+  }
+
+  // After Android closed the app behind the camera: pick up where the rider left off (ticked agreement + the photo).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [remembered, recovered] = await Promise.all([AsyncStorage.getItem(CONFIRMED_KEY), recoverPendingSelfie()]);
+        if (cancelled) return;
+        if (remembered === '1' || recovered) {
+          setScrolledToEnd(true);
+          setConfirmed(true);
+          setStep('selfie');
+        }
+        if (recovered) setSelfieUri(recovered);
+      } catch {
+        // Nothing to restore: the rider just starts at the agreement.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function continueToPhoto() {
+    AsyncStorage.setItem(CONFIRMED_KEY, '1').catch(() => {});
+    setStep('selfie');
+  }
+
+  function backToAgreement() {
+    AsyncStorage.removeItem(CONFIRMED_KEY).catch(() => {});
+    setConfirmed(false);
+    setStep('terms');
   }
 
   async function openCamera() {
@@ -76,10 +126,14 @@ export default function AgreementScreen({ onAccepted, deniedReason }: { onAccept
     setBusy(true);
     setError('');
     try {
-      await submitAgreement(selfieUri);
+      const result = await submitAgreement(selfieUri);
+      AsyncStorage.removeItem(CONFIRMED_KEY).catch(() => {});
+      // The upload worked: open the next screen from the server's answer right away, then re-read the profile in the background.
+      markAgreementSubmitted(result.verificationStatus);
       onAccepted();
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
       setBusy(false);
     }
   }
@@ -90,7 +144,16 @@ export default function AgreementScreen({ onAccepted, deniedReason }: { onAccept
         <Text style={styles.title}>Rider agreement</Text>
         <DeniedBanner reason={deniedReason} />
         <Text style={styles.subtitle}>Please read the agreement below before you start taking deliveries.</Text>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.termsBox} onScroll={onScroll} scrollEventThrottle={64}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.termsBox}
+          onScroll={onScroll}
+          onScrollEndDrag={onScroll}
+          onMomentumScrollEnd={onScroll}
+          scrollEventThrottle={16}
+          onLayout={(e) => { sizes.current.view = e.nativeEvent.layout.height; checkFits(); }}
+          onContentSizeChange={(_w, h) => { sizes.current.content = h; checkFits(); }}
+        >
           <Text style={styles.termsText}>{AGREEMENT_TEXT}</Text>
           {!scrolledToEnd && <Text style={styles.scrollHint}>Scroll to the end to continue</Text>}
         </ScrollView>
@@ -101,7 +164,7 @@ export default function AgreementScreen({ onAccepted, deniedReason }: { onAccept
           <View style={[styles.checkbox, confirmed && styles.checkboxOn]}>{confirmed && <Text style={styles.checkboxTick}>✓</Text>}</View>
           <Text style={styles.checkboxLabel}>I am this account's rider, and I agree to these terms.</Text>
         </Pressable>
-        <Button label="Continue to verification" height={52} disabled={!confirmed} onPress={() => setStep('selfie')} style={styles.cta} />
+        <Button label="Continue to verification" height={52} disabled={!confirmed} onPress={continueToPhoto} style={styles.cta} />
         <Text style={styles.logout} onPress={() => logout()}>
           Not the right account? Log out
         </Text>
@@ -133,7 +196,7 @@ export default function AgreementScreen({ onAccepted, deniedReason }: { onAccept
           <Button label="Confirm & submit" height={52} loading={busy} onPress={submit} style={styles.flex} />
         </View>
       )}
-      <Pressable onPress={() => setStep('terms')} disabled={busy}>
+      <Pressable onPress={backToAgreement} disabled={busy}>
         <Text style={styles.back}>Back to agreement</Text>
       </Pressable>
     </SafeAreaView>

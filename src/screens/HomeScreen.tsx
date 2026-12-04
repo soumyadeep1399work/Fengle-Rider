@@ -5,13 +5,15 @@ import { useDelivery } from '../context/DeliveryContext';
 import { useRiderProfile } from '../context/RiderProfileContext';
 import Button from '../components/Button';
 import DocumentsBanner from '../components/DocumentsBanner';
+import AlertHealthBanner from '../components/AlertHealthBanner';
+import TrackingBanner from '../components/TrackingBanner';
 import { OfflineIcon } from '../components/Icons';
 import { itemsSummary } from '../utils/deliveryFormat';
 import { formatMoney } from '../utils/money';
 import { expectedEarning } from '../utils/earnings';
 import { usePullRefresh } from '../utils/usePullRefresh';
 
-export default function HomeScreen() {
+export default function HomeScreen({ onOpenSupport }: { onOpenSupport: () => void }) {
   const {
     online, togglingOnline, toggleOnline, activeDelivery, assignmentViewOpen, openAssignmentView, loadError, locationError,
     earnedNotice, dismissEarnedNotice, refresh: refreshDeliveries,
@@ -36,6 +38,7 @@ export default function HomeScreen() {
   } else if (activeDelivery && !assignmentViewOpen) {
     body = (
       <ScrollView contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+        <TrackingBanner />
         <Pressable onPress={openAssignmentView} style={styles.activeCard}>
           <Text style={styles.activeCardEyebrow}>Active delivery — Order #{activeDelivery.id}</Text>
           <Text style={styles.activeCardTitle}>{activeDelivery.restaurantName ?? 'Restaurant'}</Text>
@@ -66,12 +69,19 @@ export default function HomeScreen() {
         </Pressable>
       )}
       <DocumentsBanner documents={profile?.documents ?? null} portalUrl={profile?.documentsPortalUrl ?? null} />
+      {online && <AlertHealthBanner />}
+      <Pressable onPress={onOpenSupport} style={styles.supportRow} accessibilityRole="button">
+        <Text style={styles.supportText}>Need help? <Text style={styles.supportLink}>Support ›</Text></Text>
+      </Pressable>
       {body}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  supportRow: { alignSelf: 'flex-end', marginHorizontal: 20, marginBottom: 6, paddingVertical: 4 },
+  supportText: { fontFamily: fonts.body, fontSize: 12.5, color: colors.mutedLight },
+  supportLink: { fontFamily: fonts.bodyExtraBold, color: colors.primaryMid },
   flex: { flex: 1 },
   content: { padding: 20, paddingBottom: 100 },
   centerFill: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 30, paddingTop: 40, paddingBottom: 100 },
