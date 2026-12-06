@@ -111,10 +111,6 @@ export function markReachedRestaurant(id: number, fix: ArrivalFix | null) {
   return apiFetch<{ message?: string }>(`/orders/${id}/reached-restaurant`, { method: 'POST', body: arrivalBody(fix) });
 }
 
-export function markReachedCustomer(id: number, fix: ArrivalFix | null) {
-  return apiFetch<{ message?: string }>(`/orders/${id}/reached-customer`, { method: 'POST', body: arrivalBody(fix) });
-}
-
 export function markPickedUp(id: number) {
   return apiFetch<{ message: string; eta_minutes: number }>(`/orders/${id}/picked-up`, { method: 'POST', body: {} });
 }

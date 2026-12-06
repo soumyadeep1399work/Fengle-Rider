@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts } from '../theme';
 import { useDelivery } from '../context/DeliveryContext';
@@ -30,12 +30,16 @@ interface Stage {
   primaryLabel: string;
 }
 
+/** How often the screen re-reads the order while the rider is on the way, to catch the server's automatic arrival. */
+const ARRIVAL_POLL_MS = 5000;
+
 /**
  * The delivery steps: head to the restaurant (Reached restaurant) -> collect the food (Picked up) -> head to the customer
- * (Reached customer) -> hand over with the customer's code (Confirm delivery). `arrived` carries arrivals already recorded on
- * this phone, for when the server hasn't answered yet (or is an older version without the arrival buttons).
+ * (no button: the server records the arrival itself once the rider's location pings are near the address) -> hand over with
+ * the customer's code (Confirm delivery). `arrived.restaurant` carries an arrival already recorded on this phone, for when the
+ * server hasn't answered yet (or is an older version without the arrival button).
  */
-function stageFor(d: Delivery, arrived: { restaurant: boolean; customer: boolean }): Stage {
+function stageFor(d: Delivery, arrived: { restaurant: boolean }): Stage {
   if (d.status === 'accepted') {
     const atRestaurant = !!d.reachedRestaurantAt || arrived.restaurant;
     return {
@@ -49,7 +53,7 @@ function stageFor(d: Delivery, arrived: { restaurant: boolean; customer: boolean
       primaryLabel: atRestaurant ? 'Picked up' : 'Reached restaurant',
     };
   }
-  const atCustomer = !!d.reachedCustomerAt || arrived.customer;
+  const atCustomer = !!d.reachedCustomerAt;
   return {
     step: atCustomer ? 'at_customer' : 'to_customer',
     stageLabel: atCustomer ? 'At customer' : 'To customer',
@@ -59,19 +63,36 @@ function stageFor(d: Delivery, arrived: { restaurant: boolean; customer: boolean
     locationAddress: d.deliveryAddress,
     lat: d.deliveryLat,
     lng: d.deliveryLng,
-    primaryLabel: atCustomer ? 'Confirm delivery' : 'Reached customer',
+    primaryLabel: 'Confirm delivery',
   };
 }
 
 export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
-  const { closeAssignmentView, markPickedUp, markOnTheWay, markReachedRestaurant, markReachedCustomer, markDelivered, refresh } = useDelivery();
+  const { closeAssignmentView, markPickedUp, markOnTheWay, markReachedRestaurant, markDelivered, refresh } = useDelivery();
   const pullRefresh = usePullRefresh(refresh);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [deliverOpen, setDeliverOpen] = useState(false);
-  const [arrived, setArrived] = useState({ restaurant: false, customer: false });
+  const [arrived, setArrived] = useState({ restaurant: false });
 
   const stage = stageFor(delivery, arrived);
+
+  // On the way: re-read the order every few seconds so the screen flips to the delivery step as soon as the server records the arrival.
+  useEffect(() => {
+    if (stage.step !== 'to_customer') return;
+    const id = setInterval(() => {
+      if (AppState.currentState === 'active') refresh();
+    }, ARRIVAL_POLL_MS);
+    return () => clearInterval(id);
+  }, [stage.step, refresh]);
+
+  // "On the way" normally follows pickup by itself; if that call was missed, retry it once so the arrival can be recorded.
+  const onTheWayTried = useRef<number | null>(null);
+  useEffect(() => {
+    if (delivery.status !== 'picked_up' || onTheWayTried.current === delivery.id) return;
+    onTheWayTried.current = delivery.id;
+    markOnTheWay(delivery.id).catch(() => {});
+  }, [delivery.status, delivery.id, markOnTheWay]);
   const trip = tripDistance(delivery);
   const customerStep = stage.step === 'to_customer' || stage.step === 'at_customer';
   const earning = expectedEarning(delivery);
@@ -90,31 +111,27 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
       await action();
     } catch (e) {
       setError(errorMessage(e));
+      // 409 = the order isn't in the state this phone thought: re-read it so the screen matches the server.
+      if (e instanceof ApiError && e.status === 409) refresh();
     } finally {
       setBusy(false);
     }
   }
 
-  // An older server has no arrival routes (404): don't strand the rider, just carry on to the next step on this phone.
-  async function recordArrival(kind: 'restaurant' | 'customer') {
+  // An older server has no arrival route (404): don't strand the rider, just carry on to the next step on this phone.
+  async function recordRestaurantArrival() {
     try {
-      await (kind === 'restaurant' ? markReachedRestaurant(delivery.id) : markReachedCustomer(delivery.id));
+      await markReachedRestaurant(delivery.id);
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 404)) throw e;
     }
-    setArrived((a) => ({ ...a, [kind]: true }));
+    setArrived({ restaurant: true });
   }
 
   function onPrimaryAction() {
-    if (stage.step === 'to_restaurant') return run(() => recordArrival('restaurant'));
+    if (stage.step === 'to_restaurant') return run(recordRestaurantArrival);
     if (stage.step === 'at_restaurant') return run(() => markPickedUp(delivery.id));
-    if (stage.step === 'to_customer') {
-      // "On the way" normally follows pickup by itself; if that call was missed, do it now so delivery is possible.
-      return run(async () => {
-        if (delivery.status === 'picked_up') await markOnTheWay(delivery.id);
-        await recordArrival('customer');
-      });
-    }
+    if (stage.step === 'to_customer') return; // no button on this step: arrival is automatic
     // Delivery always goes through the sheet: it collects the customer's code (and the COD cash confirmation).
     return setDeliverOpen(true);
   }
@@ -228,7 +245,16 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
               <Button label="Call customer" variant="outline" color={colors.veg} height={48} onPress={callCustomer} style={styles.flex} />
             )}
           </View>
-          <Button label={stage.primaryLabel} height={50} loading={busy} onPress={onPrimaryAction} />
+          {stage.step === 'to_customer' ? (
+            <View style={styles.onTheWay}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={styles.onTheWayText}>
+                On the way to the customer. This screen moves on by itself when you reach the address.
+              </Text>
+            </View>
+          ) : (
+            <Button label={stage.primaryLabel} height={50} loading={busy} onPress={onPrimaryAction} />
+          )}
         </View>
       </SafeAreaView>
       {deliverOpen && (
@@ -236,8 +262,13 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
           codAmount={delivery.paymentMethod === 'cod' ? delivery.grandTotal : undefined}
           onClose={() => setDeliverOpen(false)}
           onConfirm={async (code) => {
-            if (delivery.status === 'picked_up') await markOnTheWay(delivery.id);
-            await markDelivered(delivery.id, code, delivery.paymentMethod === 'cod' ? delivery.grandTotal : undefined);
+            try {
+              if (delivery.status === 'picked_up') await markOnTheWay(delivery.id);
+              await markDelivered(delivery.id, code, delivery.paymentMethod === 'cod' ? delivery.grandTotal : undefined);
+            } catch (e) {
+              if (e instanceof ApiError && e.status === 409) refresh();
+              throw e;
+            }
           }}
         />
       )}
@@ -289,4 +320,6 @@ const styles = StyleSheet.create({
   error: { marginTop: 14, fontFamily: fonts.bodyBold, fontSize: 12.5, color: '#C0524A' },
   footer: { flexDirection: 'column', gap: 10, padding: 14, paddingHorizontal: 18, borderTopWidth: 1, borderTopColor: colors.borderAlt, backgroundColor: colors.surface },
   footerRow: { flexDirection: 'row', gap: 10 },
+  onTheWay: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 50, paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.primaryTint },
+  onTheWayText: { flex: 1, fontFamily: fonts.bodyBold, fontSize: 12.5, lineHeight: 18, color: colors.primaryMid },
 });

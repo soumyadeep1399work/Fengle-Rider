@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import {
   acknowledgeDelivery, fetchMyDeliveries, markDelivered as apiMarkDelivered, markOnTheWay as apiMarkOnTheWay, markPickedUp as apiMarkPickedUp,
-  markReachedCustomer as apiMarkReachedCustomer, markReachedRestaurant as apiMarkReachedRestaurant,
+  markReachedRestaurant as apiMarkReachedRestaurant,
 } from '../api/orders';
 import { getArrivalFix } from '../utils/arrival';
 import { setAvailability, updateLocation } from '../api/riders';
@@ -56,7 +56,6 @@ interface DeliveryContextValue {
   markOnTheWay: (id: number) => Promise<void>;
   /** Records arrival (GPS + time, or a manual arrival when GPS isn't available). */
   markReachedRestaurant: (id: number) => Promise<void>;
-  markReachedCustomer: (id: number) => Promise<void>;
   markDelivered: (id: number, deliveryOtp: string, codAmountCollected?: number) => Promise<void>;
 }
 
@@ -204,7 +203,7 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
   }, [online, pingLocation, trackingRef]);
 
   // The rider only taps "Picked up": the order then moves to "on the way" by itself (the customer still sees both steps). If that second
-  // call fails the order stays "picked up" and markReachedCustomer/markDelivered retry it, so a flaky signal can't strand the delivery.
+  // call fails the order stays "picked up" and the assignment screen retries it, so a flaky signal can't strand the delivery.
   const markPickedUp = useCallback(
     async (id: number) => {
       await apiMarkPickedUp(id);
@@ -221,14 +220,6 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
   const markReachedRestaurant = useCallback(
     async (id: number) => {
       await apiMarkReachedRestaurant(id, await getArrivalFix());
-      await refresh();
-    },
-    [refresh]
-  );
-
-  const markReachedCustomer = useCallback(
-    async (id: number) => {
-      await apiMarkReachedCustomer(id, await getArrivalFix());
       await refresh();
     },
     [refresh]
@@ -265,7 +256,7 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     assignmentViewOpen, openAssignmentView: () => setAssignmentViewOpen(true), closeAssignmentView: () => setAssignmentViewOpen(false),
     earnedNotice, dismissEarnedNotice: () => setEarnedNotice(null),
     tracking, trackingInterrupted, consentVisible, acceptTracking, dismissConsent, fixTracking,
-    refresh, markPickedUp, markOnTheWay, markReachedRestaurant, markReachedCustomer, markDelivered,
+    refresh, markPickedUp, markOnTheWay, markReachedRestaurant, markDelivered,
   };
 
   return <DeliveryContext.Provider value={value}>{children}</DeliveryContext.Provider>;
