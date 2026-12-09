@@ -3,6 +3,7 @@ import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'r
 import { colors, fonts } from '../theme';
 import { fetchSupportContact } from '../api/support';
 import { SupportContact } from '../types';
+import { PhoneIcon } from './Icons';
 
 const digits = (v: string) => v.replace(/[^\d+]/g, '');
 
@@ -10,7 +11,7 @@ const digits = (v: string) => v.replace(/[^\d+]/g, '');
  * Fengle's phone / WhatsApp / email, as set by Fengle on the server (public, so it also works on the login screen).
  * Shows only what is set; if nothing is, says so and points to raising a complaint instead.
  */
-export default function SupportContactCard({ onRaiseComplaint }: { onRaiseComplaint?: () => void }) {
+export default function SupportContactCard({ onRaiseComplaint, tiles }: { onRaiseComplaint?: () => void; tiles?: boolean }) {
   const [contact, setContact] = useState<SupportContact | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -35,9 +36,24 @@ export default function SupportContactCard({ onRaiseComplaint }: { onRaiseCompla
   }
   if (contact?.email) rows.push({ label: 'Email', value: contact.email, onPress: () => open(`mailto:${contact.email}`) });
 
+  // On the Support screen the call and WhatsApp rows are two big side-by-side tiles; anything else stays a row under them.
+  const big = tiles ? rows.filter((r) => r.label !== 'Email') : [];
+  const small = rows.filter((r) => !big.includes(r));
+
   return (
     <View style={styles.box}>
-      {rows.map((r) => (
+      {big.length > 0 && (
+        <View style={styles.tiles}>
+          {big.map((r) => (
+            <Pressable key={r.label} onPress={r.onPress} style={styles.tile} accessibilityRole="link">
+              <PhoneIcon size={24} color={r.label === 'WhatsApp Support' ? colors.veg : colors.primary} />
+              <Text style={styles.tileLabel}>{r.label}</Text>
+              <Text style={styles.tileValue}>{r.value}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {small.map((r) => (
         <Pressable key={r.label} onPress={r.onPress} style={styles.row} accessibilityRole="link">
           <Text style={styles.rowLabel}>{r.label}</Text>
           <Text style={styles.rowValue}>{r.value}</Text>
@@ -62,6 +78,10 @@ export default function SupportContactCard({ onRaiseComplaint }: { onRaiseCompla
 const styles = StyleSheet.create({
   loading: { marginVertical: 14 },
   box: { marginTop: 4 },
+  tiles: { flexDirection: 'row', gap: 10, marginBottom: 6 },
+  tile: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, paddingHorizontal: 6, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  tileLabel: { fontFamily: fonts.bodyExtraBold, fontSize: 13, color: colors.ink, textAlign: 'center' },
+  tileValue: { fontFamily: fonts.body, fontSize: 11.5, color: colors.mutedLight, textAlign: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.borderLight },
   rowLabel: { fontFamily: fonts.bodyBold, fontSize: 13.5, color: colors.primaryMid },
   rowValue: { fontFamily: fonts.bodyBold, fontSize: 13.5, color: colors.ink },

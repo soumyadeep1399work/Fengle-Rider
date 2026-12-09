@@ -1,8 +1,14 @@
+// The client's new Rider design (Dec 2026) uses the same brand violet with purple headers and light cards (`gradient`, `line`).
 // Exact tokens from "Fengle Platter App Flatboard FInal.html" (the client-approved
 // final flatboard — logo-based violet palette). Do not restyle; this file mirrors
 // the flatboard's literal hex values and type scale 1:1.
 
 export const colors = {
+  /** Card and divider lines in the new design (a cool, faint violet-grey). */
+  line: '#E8E2F0',
+  /** Page background behind the white cards. */
+  page: '#F8F6FC',
+
   // Brand
   primary: '#4B18A6', // deep violet
   primaryMid: '#6423C9', // mid violet — links, secondary CTAs
@@ -89,3 +95,6 @@ export const status = {
   goldBannerBorder: '#F0DCAE',
   goldBannerText: '#8A6A1F',
 };
+
+/** Headers and headline cards, light to deep. */
+export const gradient = { brand: ['#6423C9', '#4B18A6'] as const, splash: ['#5A1FBD', '#37107F'] as const };

@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import React, { useEffect, useRef, useState } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -28,58 +28,59 @@ import ProfileLoadFailedScreen from './src/screens/ProfileLoadFailedScreen';
 import VerificationPendingScreen from './src/screens/VerificationPendingScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import EarningsScreen from './src/screens/EarningsScreen';
-import HistoryScreen from './src/screens/HistoryScreen';
+import WalletScreen from './src/screens/WalletScreen';
+import MoreScreen, { MorePage } from './src/screens/MoreScreen';
+import TripIncomeScreen from './src/screens/TripIncomeScreen';
+import PayoutsScreen from './src/screens/PayoutsScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import SupportScreen from './src/screens/SupportScreen';
 import TakeoverScreen from './src/screens/TakeoverScreen';
 import AssignmentScreen from './src/screens/AssignmentScreen';
-import { colors, fonts, status } from './src/theme';
+import DeliveryCompletedScreen from './src/screens/DeliveryCompletedScreen';
+import { colors } from './src/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-const TITLES: Record<Tab, string> = {
-  home: 'Fengle for Riders',
-  earnings: 'Earnings',
-  history: 'Delivery history',
-  profile: 'Profile',
-};
-
-function OnlineToggle() {
-  const { online, togglingOnline, toggleOnline } = useDelivery();
-  return (
-    <Pressable onPress={togglingOnline ? undefined : toggleOnline} style={[styles.togglePill, { backgroundColor: online ? status.onlineBg : status.offlineBg }]}>
-      {togglingOnline ? (
-        <ActivityIndicator size="small" color={online ? status.online : colors.bodyMuted} />
-      ) : (
-        <Text style={[styles.toggleLabel, { color: online ? status.online : colors.bodyMuted }]}>{online ? 'Online' : 'Offline'}</Text>
-      )}
-      <View style={[styles.toggleTrack, { backgroundColor: online ? status.online : status.trackOff }]}>
-        <View style={[styles.toggleThumb, online && styles.toggleThumbOn]} />
-      </View>
-    </Pressable>
-  );
-}
-
 function Shell() {
   const [tab, setTab] = useState<Tab>('home');
-  const [supportOpen, setSupportOpen] = useState(false);
-  const { newAssignment, activeDelivery, assignmentViewOpen, closeAssignmentView } = useDelivery();
+  // Screens opened on top of the tabs, last one showing (e.g. More -> Rider Profile -> Trip Income).
+  const [pages, setPages] = useState<MorePage[]>([]);
+  const { newAssignment, activeDelivery, assignmentViewOpen, closeAssignmentView, completedDelivery, dismissCompleted } = useDelivery();
 
+  const open = (page: MorePage) => setPages((p) => [...p, page]);
+  const back = () => setPages((p) => p.slice(0, -1));
+  const goTab = (next: Tab) => {
+    setPages([]);
+    setTab(next);
+  };
+
+  // Subscribed once, so that a screen's own back handler (added later) always gets the button first.
+  const onBack = useRef<() => boolean>(() => false);
+  onBack.current = () => {
+    if (newAssignment) return true; // no decline — an unanswered assignment can't be dismissed
+    if (completedDelivery) {
+      dismissCompleted();
+      goTab('home');
+      return true;
+    }
+    if (activeDelivery && assignmentViewOpen) {
+      closeAssignmentView();
+      return true;
+    }
+    if (pages.length > 0) {
+      back();
+      return true;
+    }
+    if (tab !== 'home') {
+      setTab('home');
+      return true;
+    }
+    return false;
+  };
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (newAssignment) return true; // no decline — an unanswered assignment can't be dismissed
-      if (activeDelivery && assignmentViewOpen) {
-        closeAssignmentView();
-        return true;
-      }
-      if (tab !== 'home') {
-        setTab('home');
-        return true;
-      }
-      return false;
-    });
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => onBack.current());
     return () => sub.remove();
-  }, [newAssignment, activeDelivery, assignmentViewOpen, closeAssignmentView, tab]);
+  }, []);
 
   if (newAssignment) {
     return (
@@ -90,39 +91,60 @@ function Shell() {
     );
   }
 
+  if (completedDelivery) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <DeliveryCompletedScreen
+          delivery={completedDelivery}
+          onViewIncome={() => {
+            dismissCompleted();
+            setTab('home');
+            setPages(['trips']);
+          }}
+          onHome={() => {
+            dismissCompleted();
+            goTab('home');
+          }}
+        />
+      </>
+    );
+  }
+
   if (activeDelivery && assignmentViewOpen) {
     return (
       <>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <AssignmentScreen key={activeDelivery.id} delivery={activeDelivery} />
       </>
     );
   }
 
-  // Support sits above the tabs (reachable from Home and Profile). A new delivery alert above still takes over the screen.
-  if (supportOpen) {
+  const page = pages[pages.length - 1];
+  if (page) {
     return (
-      <View style={styles.flex}>
-        <StatusBar style="dark" />
-        <SupportScreen onExit={() => setSupportOpen(false)} />
+      <View style={styles.page}>
+        <StatusBar style="light" />
+        {page === 'profile' && <ProfileScreen onBack={back} onOpenTrips={() => open('trips')} onOpenPayouts={() => open('payouts')} />}
+        {page === 'wallet' && <WalletScreen onBack={back} onOpenPayouts={() => open('payouts')} />}
+        {page === 'earnings' && <EarningsScreen onBack={back} onOpenTrips={() => open('trips')} />}
+        {page === 'trips' && <TripIncomeScreen onBack={back} />}
+        {page === 'payouts' && <PayoutsScreen onBack={back} />}
+        {page === 'support' && <SupportScreen onExit={back} />}
       </View>
     );
   }
 
   return (
-    <View style={styles.flex}>
-      <StatusBar style="dark" />
-      <SafeAreaView style={styles.flex} edges={['top']}>
-        <View style={styles.header}>
-          <Text style={styles.title}>{TITLES[tab]}</Text>
-          {tab === 'home' && <OnlineToggle />}
-        </View>
-        {tab === 'home' && <HomeScreen onOpenSupport={() => setSupportOpen(true)} />}
-        {tab === 'earnings' && <EarningsScreen />}
-        {tab === 'history' && <HistoryScreen />}
-        {tab === 'profile' && <ProfileScreen onOpenSupport={() => setSupportOpen(true)} />}
-      </SafeAreaView>
-      <BottomNav tab={tab} onChange={setTab} homeAlert={!!activeDelivery && !assignmentViewOpen} />
+    <View style={styles.page}>
+      <StatusBar style="light" />
+      <View style={styles.flex}>
+        {tab === 'home' && <HomeScreen onOpenSupport={() => open('support')} onOpenEarnings={() => setTab('earnings')} />}
+        {tab === 'earnings' && <EarningsScreen onOpenTrips={() => open('trips')} />}
+        {tab === 'wallet' && <WalletScreen onOpenPayouts={() => open('payouts')} />}
+        {tab === 'more' && <MoreScreen onOpen={open} />}
+      </View>
+      <BottomNav tab={tab} onChange={goTab} homeAlert={!!activeDelivery && !assignmentViewOpen} />
     </View>
   );
 }
@@ -152,7 +174,7 @@ function ProfileGate() {
   if (needsAgreement) {
     return (
       <View style={styles.root}>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <AgreementScreen deniedReason={profile?.verificationStatus === 'denied' ? profile.verificationDeniedReason : null} onAccepted={refresh} />
       </View>
     );
@@ -196,7 +218,7 @@ function Main() {
   if (!isLoggedIn) {
     return (
       <View style={styles.root}>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <LoginScreen />
       </View>
     );
@@ -226,11 +248,5 @@ export default function App() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   root: { flex: 1, backgroundColor: colors.surface },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 14 },
-  title: { fontFamily: fonts.heading, fontSize: 20, letterSpacing: -0.5, color: colors.ink },
-  togglePill: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 32, paddingLeft: 12, paddingRight: 4, borderRadius: 99 },
-  toggleLabel: { fontFamily: fonts.bodyExtraBold, fontSize: 12 },
-  toggleTrack: { width: 26, height: 24, borderRadius: 99, alignItems: 'flex-start', justifyContent: 'center', padding: 2 },
-  toggleThumb: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.white },
-  toggleThumbOn: { alignSelf: 'flex-end' },
+  page: { flex: 1, backgroundColor: colors.page },
 });

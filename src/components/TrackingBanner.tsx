@@ -56,7 +56,7 @@ export default function TrackingBanner() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  banner: { marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E3A9A9', backgroundColor: status.newBg, flexDirection: 'row', overflow: 'hidden' },
+  banner: { borderRadius: 12, borderWidth: 1, borderColor: '#E3A9A9', backgroundColor: status.newBg, flexDirection: 'row', overflow: 'hidden' },
   bar: { width: 4, backgroundColor: status.alert },
   title: { marginTop: 10, marginHorizontal: 12, fontFamily: fonts.bodyExtraBold, fontSize: 12.5, color: status.newText },
   body: { marginTop: 2, marginHorizontal: 12, fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.body },

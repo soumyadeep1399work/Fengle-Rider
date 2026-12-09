@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts, status } from '../theme';
 import Button from '../components/Button';
+import { PageHeader } from '../components/ui';
 import { useDelivery } from '../context/DeliveryContext';
 import { createTicket } from '../api/support';
 import { SupportCategory, SupportTicket } from '../types';
@@ -65,11 +66,8 @@ export default function SupportNewScreen({ initialCategory, onBack, onCreated }:
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <PageHeader title={meta.title} onBack={onBack} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={onBack} hitSlop={10} style={styles.back}>
-          <Text style={styles.backText}>‹ Back</Text>
-        </Pressable>
-        <Text style={styles.title}>{meta.title}</Text>
         <Text style={styles.subtitle}>{meta.hint} You’ll get a complaint number, and Fengle’s reply will appear here.</Text>
 
         <Text style={styles.label}>What is it about?</Text>
@@ -156,11 +154,8 @@ export default function SupportNewScreen({ initialCategory, onBack, onCreated }:
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: 20, paddingBottom: 120 },
-  back: { alignSelf: 'flex-start', paddingVertical: 4, marginBottom: 6 },
-  backText: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.primaryMid },
-  title: { fontFamily: fonts.heading, fontSize: 22, letterSpacing: -0.5, color: colors.ink },
-  subtitle: { marginTop: 8, fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.bodyMuted },
+  content: { padding: 20, paddingBottom: 40 },
+  subtitle: { fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.bodyMuted },
   label: { marginTop: 22, fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
   chips: { marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { paddingHorizontal: 13, paddingVertical: 8, borderRadius: 99, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },

@@ -38,9 +38,9 @@ interface DeliveryContextValue {
   assignmentViewOpen: boolean;
   openAssignmentView: () => void;
   closeAssignmentView: () => void;
-  /** Set right after a delivery is completed: what the server froze as this delivery's payout. */
-  earnedNotice: { orderId: number; amount: number } | null;
-  dismissEarnedNotice: () => void;
+  /** Set right after a delivery is completed, for the "Delivery completed" screen. */
+  completedDelivery: Delivery | null;
+  dismissCompleted: () => void;
   /** Live location sharing for the delivery in hand ('off' when there is none). */
   tracking: TrackingState;
   /** Sharing was on, but nothing reached the server for a while (usually the phone's battery saver). */
@@ -77,7 +77,7 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
 
   const [alertedIds, setAlertedIds] = useState<Set<number>>(new Set());
   const [assignmentViewOpen, setAssignmentViewOpen] = useState(false);
-  const [earnedNotice, setEarnedNotice] = useState<{ orderId: number; amount: number } | null>(null);
+  const [completedDelivery, setCompletedDelivery] = useState<Delivery | null>(null);
 
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -235,26 +235,30 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
 
   const markDelivered = useCallback(
     async (id: number, deliveryOtp: string, codAmountCollected?: number) => {
+      const before = deliveries.find((d) => d.id === id) ?? null;
       await apiMarkDelivered(id, deliveryOtp, codAmountCollected);
-      setAssignmentViewOpen(false);
       // The server freezes this delivery's payout the moment it's delivered — read it back to tell the rider.
+      // If that read fails, the completed screen still shows, without the amount.
+      const asDelivered: Delivery | null = before && { ...before, status: 'delivered' };
       try {
         const next = await fetchMyDeliveries();
         setDeliveries(next);
-        const done = next.find((d) => d.id === id);
-        if (done?.riderPayout != null) setEarnedNotice({ orderId: id, amount: done.riderPayout });
+        setCompletedDelivery(next.find((d) => d.id === id) ?? asDelivered);
+        setAssignmentViewOpen(false);
       } catch {
+        setCompletedDelivery(asDelivered);
+        setAssignmentViewOpen(false);
         await refresh();
       }
     },
-    [refresh]
+    [deliveries, refresh]
   );
 
   const value: DeliveryContextValue = {
     loading, loadError, online, togglingOnline, locationError, toggleOnline,
     activeDelivery, historyDeliveries, newAssignment, acknowledgeAssignment,
     assignmentViewOpen, openAssignmentView: () => setAssignmentViewOpen(true), closeAssignmentView: () => setAssignmentViewOpen(false),
-    earnedNotice, dismissEarnedNotice: () => setEarnedNotice(null),
+    completedDelivery, dismissCompleted: () => setCompletedDelivery(null),
     tracking, trackingInterrupted, consentVisible, acceptTracking, dismissConsent, fixTracking,
     refresh, markPickedUp, markOnTheWay, markReachedRestaurant, markDelivered,
   };

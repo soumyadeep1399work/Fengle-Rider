@@ -1,80 +1,114 @@
-import React, { useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { colors, fonts } from '../theme';
-import { useAuth } from '../context/AuthContext';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { colors, fonts, status } from '../theme';
 import { useRiderProfile } from '../context/RiderProfileContext';
+import { MenuRow, PageHeader } from '../components/ui';
+import { BankIcon, ChartIcon, DocIcon, LogoutIcon, NavProfileIcon, ReceiptIcon } from '../components/Icons';
 import { maskedNumber } from '../utils/bank';
+import { usePullRefresh } from '../utils/usePullRefresh';
+import { DocumentsStatus } from '../types';
 import OnboardingProfileScreen from './OnboardingProfileScreen';
 import BankDetailsScreen from './BankDetailsScreen';
-import { usePullRefresh } from '../utils/usePullRefresh';
 
 const ACCOUNT_DELETION_URL = 'https://fengle.in/data-deletion.html';
 const VEHICLE_LABEL: Record<string, string> = { bike: 'Bike', scooter: 'Scooter', bicycle: 'Cycle', car: 'Car' };
+const DOCUMENT_HINT: Record<DocumentsStatus, string> = {
+  complete: 'All documents approved',
+  expiring: 'A document expires soon',
+  pending: 'Waiting for Fengle to check',
+  rejected: 'A document was rejected',
+  expired: 'A document has expired',
+  missing: 'Documents still needed',
+};
 
-export default function ProfileScreen({ onOpenSupport }: { onOpenSupport: () => void }) {
-  const { logout } = useAuth();
-  const { profile, refresh: refreshProfile } = useRiderProfile();
-  const [editing, setEditing] = useState(false);
-  const [bankOpen, setBankOpen] = useState(false);
-  const pullRefresh = usePullRefresh(refreshProfile);
+export default function ProfileScreen({ onBack, onOpenTrips, onOpenPayouts }: { onBack: () => void; onOpenTrips: () => void; onOpenPayouts: () => void }) {
+  const { profile, refresh } = useRiderProfile();
+  const [view, setView] = useState<'menu' | 'edit' | 'bank'>('menu');
+  const pullRefresh = usePullRefresh(refresh);
 
-  if (editing) return <OnboardingProfileScreen onDone={() => setEditing(false)} />;
-  if (bankOpen) return <BankDetailsScreen onBack={() => setBankOpen(false)} />;
+  // The phone's back button steps out of the form first, before leaving the profile.
+  useEffect(() => {
+    if (view === 'menu') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setView('menu');
+      return true;
+    });
+    return () => sub.remove();
+  }, [view]);
+
+  if (view === 'edit') {
+    return (
+      <View style={styles.flex}>
+        <StatusBar style="dark" />
+        <OnboardingProfileScreen onDone={() => setView('menu')} />
+      </View>
+    );
+  }
+  if (view === 'bank') {
+    return (
+      <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
+        <StatusBar style="dark" />
+        <BankDetailsScreen onBack={() => setView('menu')} />
+      </SafeAreaView>
+    );
+  }
 
   const initial = (profile?.name || profile?.phone || '?').charAt(0).toUpperCase();
-  const vehicleSummary = profile
+  const vehicle = profile
     ? [VEHICLE_LABEL[profile.vehicleType ?? ''] ?? profile.vehicleType, profile.vehicleNumber].filter(Boolean).join(' · ')
     : '';
-
   const bank = profile?.bankAccount ?? null;
-  const rows: { label: string; hint?: string; hintColor?: string; color?: string; onPress: () => void }[] = [
-    { label: 'Edit profile', onPress: () => setEditing(true) },
-    {
-      label: 'Bank details',
-      hint: bank ? maskedNumber(bank.accountNumberLast4) : 'Add to get paid',
-      hintColor: bank ? undefined : colors.gold,
-      onPress: () => setBankOpen(true),
-    },
-    { label: 'Support', hint: 'Call, WhatsApp or raise a complaint', onPress: onOpenSupport },
-    // Google Play requires a way to request account deletion from inside the app.
-    { label: 'Delete account', onPress: () => Linking.openURL(ACCOUNT_DELETION_URL).catch(() => {}) },
-    { label: 'Log out', color: '#8E3A62', onPress: () => Alert.alert('Log out?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Log out', style: 'destructive', onPress: logout }]) },
-  ];
+  const documents = profile?.documents ?? null;
+  const portal = profile?.documentsPortalUrl ?? null;
 
   return (
-    <ScrollView contentContainerStyle={styles.content} refreshControl={pullRefresh}>
-      <View style={styles.headerRow}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initial}</Text>
-        </View>
-        <View>
-          <Text style={styles.name}>{profile?.name || 'Rider'}</Text>
-          <Text style={styles.vehicle}>{vehicleSummary || 'Vehicle not set'}</Text>
-        </View>
-      </View>
-      {rows.map((r) => (
-        <Pressable key={r.label} onPress={r.onPress} style={styles.row}>
-          <Text style={[styles.rowLabel, r.color ? { color: r.color } : null]}>{r.label}</Text>
-          <View style={styles.rowEnd}>
-            {!!r.hint && <Text style={[styles.rowHint, r.hintColor ? { color: r.hintColor } : null]}>{r.hint}</Text>}
-            <Text style={styles.chevron}>›</Text>
+    <View style={styles.flex}>
+      <PageHeader title="Rider Profile" onBack={onBack} />
+      <ScrollView style={styles.flex} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+        <View style={styles.top}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initial}</Text>
           </View>
-        </Pressable>
-      ))}
-    </ScrollView>
+          <Text style={styles.name}>{profile?.name || 'Rider'}</Text>
+          {!!profile && <Text style={styles.id}>Rider ID: {profile.id}</Text>}
+          {!!profile && <Text style={styles.sub}>+91 {profile.phone.replace(/^\+?91(?=\d{10}$)/, '')}</Text>}
+          {!!vehicle && <Text style={styles.sub}>{vehicle}</Text>}
+        </View>
+
+        <MenuRow icon={<NavProfileIcon color={colors.primary} />} label="Personal Information" onPress={() => setView('edit')} />
+        <MenuRow
+          icon={<BankIcon color={colors.primary} />}
+          label="Bank Account Details"
+          hint={bank ? maskedNumber(bank.accountNumberLast4) : 'Add to get paid'}
+          hintColor={bank ? undefined : colors.gold}
+          onPress={() => setView('bank')}
+        />
+        {!!portal && (
+          <MenuRow
+            icon={<DocIcon color={colors.primary} />}
+            label="Documents & KYC"
+            hint={documents ? DOCUMENT_HINT[documents.status] : undefined}
+            onPress={() => Linking.openURL(portal).catch(() => {})}
+          />
+        )}
+        <MenuRow icon={<ChartIcon color={colors.primary} />} label="Earnings History" onPress={onOpenTrips} />
+        <MenuRow icon={<ReceiptIcon color={colors.primary} />} label="Payout History" onPress={onOpenPayouts} />
+        {/* Google Play requires a way to request account deletion from inside the app. */}
+        <MenuRow icon={<LogoutIcon color={status.alert} />} label="Delete account" color={status.alert} onPress={() => Linking.openURL(ACCOUNT_DELETION_URL).catch(() => {})} />
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20, paddingBottom: 100 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingBottom: 18 },
-  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#F4E3EB', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontFamily: fonts.bodyExtraBold, fontSize: 19, color: '#8E3A62' },
-  name: { fontFamily: fonts.bodyExtraBold, fontSize: 15.5, color: colors.ink },
-  vehicle: { marginTop: 2, fontFamily: fonts.body, fontSize: 12, color: colors.mutedLight },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 15, paddingHorizontal: 2, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
-  rowLabel: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.ink },
-  rowEnd: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rowHint: { fontFamily: fonts.bodyBold, fontSize: 12.5, color: colors.mutedLight },
-  chevron: { fontSize: 17, color: '#B9ABB1' },
+  flex: { flex: 1, backgroundColor: colors.surface },
+  content: { padding: 16, paddingBottom: 32 },
+  top: { alignItems: 'center', paddingBottom: 16 },
+  avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: fonts.heading, fontSize: 28, color: colors.primary },
+  name: { marginTop: 10, fontFamily: fonts.bodyExtraBold, fontSize: 16, color: colors.ink },
+  id: { marginTop: 2, fontFamily: fonts.bodyBold, fontSize: 12.5, color: colors.bodyMuted },
+  sub: { marginTop: 2, fontFamily: fonts.body, fontSize: 12, color: colors.mutedLight },
 });

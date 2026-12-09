@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, fonts, status } from '../theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import { colors, fonts, gradient, status } from '../theme';
 import { useDelivery } from '../context/DeliveryContext';
 import { Delivery } from '../types';
 import { formatMoney } from '../utils/money';
@@ -10,11 +11,13 @@ import { expectedEarning } from '../utils/earnings';
 import { formatTripDistance, tripDistance } from '../utils/geo';
 import { startDeliveryAlarm, stopDeliveryAlarm } from '../utils/deliveryAlert';
 import Button from '../components/Button';
+import { BellIcon, PinIcon, ShopIcon } from '../components/Icons';
+import { Card, DetailRow, StatBox } from '../components/ui';
 
 // Full-screen "respond now" alert. It appears when a new assignment is found while the app is open (the push covers a closed
 // app), and it sounds a looping siren and buzzes until the rider reacts.
-// The flatboard has a "Decline" button here, but there's no rider-decline/reassign endpoint in the backend (auto-assignment
-// picks exactly one rider per order), so this screen only offers a single way forward.
+// The design shows Accept / Reject with a countdown, but there's no rider-decline/reassign endpoint in the backend
+// (auto-assignment picks exactly one rider per order), so this screen only offers a single way forward.
 export default function TakeoverScreen({ delivery }: { delivery: Delivery }) {
   const { acknowledgeAssignment } = useDelivery();
 
@@ -32,66 +35,53 @@ export default function TakeoverScreen({ delivery }: { delivery: Delivery }) {
   const cod = delivery.paymentMethod === 'cod';
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <ScrollView contentContainerStyle={styles.center} showsVerticalScrollIndicator={false}>
-        <Text style={styles.eyebrow}>New delivery request · Order #{delivery.id}</Text>
-        <Text style={styles.title}>{delivery.restaurantName ?? `Order #${delivery.id}`}</Text>
-        <Text style={styles.summary}>{itemsSummary(delivery.items)}</Text>
-        {delivery.isClubbed && <Text style={styles.club}>Clubbed pickup — {delivery.categoriesLabel}</Text>}
-
-        <View style={styles.statsRow}>
-          {earning != null && (
-            <View>
-              <Text style={styles.statValue}>{formatMoney(earning)}</Text>
-              <Text style={styles.statLabel}>you’ll earn (est.)</Text>
-            </View>
-          )}
-          {trip != null && (
-            <View>
-              <Text style={styles.statValue}>{formatTripDistance(trip)}</Text>
-              <Text style={styles.statLabel}>{trip.approx ? 'pickup to drop (approx.)' : 'pickup to drop, by road'}</Text>
-            </View>
-          )}
-        </View>
-
-        <View style={styles.route}>
-          <View style={styles.stop}>
-            <Text style={styles.stopLabel}>Pickup</Text>
-            <Text style={styles.stopName}>{delivery.restaurantName ?? 'Kitchen'}</Text>
-            {!!delivery.restaurantAddress && <Text style={styles.stopAddress} numberOfLines={3}>{delivery.restaurantAddress}</Text>}
+    <LinearGradient colors={gradient.splash} style={styles.flex}>
+      <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
+        <ScrollView contentContainerStyle={styles.center} showsVerticalScrollIndicator={false}>
+          <View style={styles.bell}>
+            <BellIcon size={40} color={colors.gold} />
           </View>
-          <View style={styles.stop}>
-            <Text style={styles.stopLabel}>Drop-off</Text>
-            <Text style={styles.stopAddress} numberOfLines={2}>{delivery.deliveryArea ?? shortArea(delivery.deliveryAddress)}</Text>
-            <Text style={styles.stopNote}>Full address and customer details appear after you pick up.</Text>
-          </View>
-        </View>
+          <Text style={styles.title}>New Delivery Request!</Text>
 
-        {cod && <Text style={styles.cod}>Cash on delivery: collect {formatMoney(delivery.grandTotal)}</Text>}
-      </ScrollView>
-      <View style={styles.actions}>
-        <Button label="Stop alarm & view assignment" variant="gold" height={54} onPress={acknowledgeAssignment} />
-      </View>
-    </SafeAreaView>
+          <Card style={styles.card}>
+            <Text style={styles.orderId}>Order #{delivery.id}</Text>
+            <DetailRow icon={<ShopIcon color={colors.primary} />} label="Pick up">
+              <Text style={styles.name}>{delivery.restaurantName ?? 'Kitchen'}</Text>
+              {!!delivery.restaurantAddress && <Text style={styles.sub} numberOfLines={3}>{delivery.restaurantAddress}</Text>}
+            </DetailRow>
+            <DetailRow icon={<PinIcon size={20} color={status.alert} />} label="Deliver to">
+              <Text style={styles.name}>{delivery.deliveryArea ?? shortArea(delivery.deliveryAddress)}</Text>
+              <Text style={styles.sub}>Full address and customer details appear after you pick up.</Text>
+            </DetailRow>
+            <Text style={styles.summary}>{itemsSummary(delivery.items)}</Text>
+            {delivery.isClubbed && <Text style={styles.club}>Clubbed pickup — {delivery.categoriesLabel}</Text>}
+            <View style={styles.stats}>
+              {trip != null && <StatBox label={trip.approx ? 'Distance (approx.)' : 'Distance by road'} value={formatTripDistance(trip)} />}
+              {earning != null && <StatBox label="Trip Income (est.)" value={formatMoney(earning)} color={status.doneText} />}
+            </View>
+            {cod && <Text style={styles.cod}>Cash on delivery: collect {formatMoney(delivery.grandTotal)}</Text>}
+          </Card>
+        </ScrollView>
+        <View style={styles.actions}>
+          <Button label="Stop alarm & view order" variant="gold" height={54} onPress={acknowledgeAssignment} />
+        </View>
+      </SafeAreaView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: status.takeoverBg },
-  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 28, paddingVertical: 20 },
-  eyebrow: { fontFamily: fonts.bodyExtraBold, fontSize: 11.5, letterSpacing: 1.6, textTransform: 'uppercase', color: colors.gold },
-  title: { fontFamily: fonts.heading, fontSize: 26, letterSpacing: -0.6, color: colors.surfaceCream, textAlign: 'center' },
-  summary: { fontFamily: fonts.body, fontSize: 13.5, color: 'rgba(255,248,244,0.8)', textAlign: 'center' },
-  club: { fontFamily: fonts.bodyBold, fontSize: 12, color: colors.gold, textAlign: 'center' },
-  statsRow: { flexDirection: 'row', gap: 26, marginTop: 4 },
-  statValue: { fontFamily: fonts.bodyExtraBold, fontSize: 22, color: colors.surfaceCream, textAlign: 'center' },
-  statLabel: { fontFamily: fonts.body, fontSize: 11, color: 'rgba(255,248,244,0.65)', textAlign: 'center' },
-  route: { alignSelf: 'stretch', marginTop: 8, borderRadius: 14, backgroundColor: 'rgba(255,248,244,0.08)', padding: 14, gap: 12 },
-  stop: { gap: 2 },
-  stopLabel: { fontFamily: fonts.bodyExtraBold, fontSize: 10.5, letterSpacing: 1.3, textTransform: 'uppercase', color: colors.gold },
-  stopName: { fontFamily: fonts.bodyExtraBold, fontSize: 14.5, color: colors.surfaceCream },
-  stopNote: { marginTop: 4, fontFamily: fonts.body, fontSize: 11.5, color: 'rgba(255,248,244,0.6)' },
-  stopAddress: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18, color: 'rgba(255,248,244,0.85)' },
-  cod: { fontFamily: fonts.bodyExtraBold, fontSize: 13, color: colors.gold, textAlign: 'center' },
-  actions: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 16 },
+  flex: { flex: 1 },
+  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 20 },
+  bell: { width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  title: { fontFamily: fonts.heading, fontSize: 23, letterSpacing: -0.5, color: colors.white, textAlign: 'center' },
+  card: { alignSelf: 'stretch', borderWidth: 0 },
+  orderId: { fontFamily: fonts.heading, fontSize: 18, color: colors.ink, textAlign: 'center' },
+  name: { fontFamily: fonts.bodyExtraBold, fontSize: 14.5, color: colors.ink },
+  sub: { marginTop: 2, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.bodyMuted },
+  summary: { marginTop: 10, fontFamily: fonts.body, fontSize: 12.5, color: colors.bodyMuted, textAlign: 'center' },
+  club: { marginTop: 4, fontFamily: fonts.bodyBold, fontSize: 12, color: colors.primaryMid, textAlign: 'center' },
+  stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  cod: { marginTop: 10, fontFamily: fonts.bodyExtraBold, fontSize: 13, color: colors.goldChipText, textAlign: 'center' },
+  actions: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
 });

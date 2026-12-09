@@ -66,7 +66,7 @@ export default function DocumentsBanner({ documents, portalUrl }: { documents: R
 }
 
 const styles = StyleSheet.create({
-  banner: { marginHorizontal: 20, marginBottom: 12, padding: 14, borderRadius: 14, borderWidth: 1 },
+  banner: { padding: 14, borderRadius: 14, borderWidth: 1 },
   bannerNudge: { backgroundColor: status.goldBannerBg, borderColor: status.goldBannerBorder },
   bannerAlert: { backgroundColor: status.newBg, borderColor: '#F0C9C9' },
   title: { fontFamily: fonts.bodyExtraBold, fontSize: 13.5 },

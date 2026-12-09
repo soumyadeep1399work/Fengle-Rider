@@ -3,6 +3,7 @@ import { ActivityIndicator, BackHandler, Pressable, RefreshControl, ScrollView, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts, status } from '../theme';
 import Button from '../components/Button';
+import { PageHeader, SectionTitle } from '../components/ui';
 import SupportContactCard from '../components/SupportContactCard';
 import { fetchTickets } from '../api/support';
 import { SupportCategory, SupportTicket } from '../types';
@@ -18,7 +19,7 @@ type Route = { name: 'hub' } | { name: 'new'; category: SupportCategory } | { na
  */
 export default function SupportScreen({ onExit }: { onExit: () => void }) {
   return (
-    <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.flex, styles.screen]} edges={['bottom']}>
       <SupportFlow onExit={onExit} />
     </SafeAreaView>
   );
@@ -72,12 +73,7 @@ function SupportFlow({ onExit }: { onExit: () => void }) {
   if (route.name === 'list') {
     return (
       <View style={styles.flex}>
-        <View style={styles.listTop}>
-          <Pressable onPress={() => setRoute({ name: 'hub' })} hitSlop={10} style={styles.back}>
-            <Text style={styles.backText}>‹ Back</Text>
-          </Pressable>
-          <Text style={styles.title}>My complaints</Text>
-        </View>
+        <PageHeader title="My Complaints" onBack={() => setRoute({ name: 'hub' })} />
         <ScrollView
           style={styles.flex}
           contentContainerStyle={styles.content}
@@ -122,58 +118,50 @@ function SupportFlow({ onExit }: { onExit: () => void }) {
   }
 
   return (
-    <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />}
-    >
-      <Pressable onPress={onExit} hitSlop={10} style={styles.back}>
-        <Text style={styles.backText}>‹ Back</Text>
-      </Pressable>
-      <Text style={styles.title}>Support</Text>
-      <Text style={styles.subtitle}>Having trouble? Reach the Fengle team any time.</Text>
+    <View style={styles.flex}>
+      <PageHeader title="Support" onBack={onExit} />
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />}
+      >
+        <SupportContactCard tiles onRaiseComplaint={() => setRoute({ name: 'new', category: 'complaint' })} />
 
-      <View style={styles.contactBox}>
-        <SupportContactCard onRaiseComplaint={() => setRoute({ name: 'new', category: 'complaint' })} />
-      </View>
+        <SectionTitle>Raise a Complaint</SectionTitle>
+        {SUPPORT_CATEGORIES.map((c) => (
+          <Pressable key={c.key} onPress={() => setRoute({ name: 'new', category: c.key })} style={styles.option}>
+            <View style={styles.flex}>
+              <Text style={styles.optionTitle}>{c.title}</Text>
+              <Text style={styles.optionBody}>{c.hint}</Text>
+            </View>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+        ))}
 
-      <Text style={styles.sectionLabel}>Report a problem</Text>
-      {SUPPORT_CATEGORIES.map((c) => (
-        <Pressable key={c.key} onPress={() => setRoute({ name: 'new', category: c.key })} style={styles.option}>
+        <SectionTitle>My Complaints</SectionTitle>
+        <Pressable onPress={() => setRoute({ name: 'list' })} style={styles.option}>
           <View style={styles.flex}>
-            <Text style={styles.optionTitle}>{c.title}</Text>
-            <Text style={styles.optionBody}>{c.hint}</Text>
+            <Text style={styles.optionTitle}>
+              {state === 'ready' ? (tickets.length === 1 ? '1 complaint' : `${tickets.length} complaints`) : 'My complaints'}
+            </Text>
+            <Text style={styles.optionBody}>See each complaint’s number, status and Fengle’s replies.</Text>
+            {waiting > 0 && <Text style={styles.replied}>{waiting === 1 ? 'Fengle replied to 1 complaint' : `Fengle replied to ${waiting} complaints`}</Text>}
           </View>
           <Text style={styles.chevron}>›</Text>
         </Pressable>
-      ))}
-
-      <Pressable onPress={() => setRoute({ name: 'list' })} style={styles.option}>
-        <View style={styles.flex}>
-          <Text style={styles.optionTitle}>My complaints</Text>
-          <Text style={styles.optionBody}>See each complaint’s number, status and Fengle’s replies.</Text>
-          {waiting > 0 && <Text style={styles.replied}>{waiting === 1 ? 'Fengle replied to 1 complaint' : `Fengle replied to ${waiting} complaints`}</Text>}
-        </View>
-        <Text style={styles.chevron}>›</Text>
-      </Pressable>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: 20, paddingBottom: 120 },
-  listTop: { paddingHorizontal: 20, paddingBottom: 4 },
-  back: { alignSelf: 'flex-start', paddingVertical: 4, marginBottom: 6 },
-  backText: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.primaryMid },
-  title: { fontFamily: fonts.heading, fontSize: 22, letterSpacing: -0.5, color: colors.ink },
-  subtitle: { marginTop: 6, fontFamily: fonts.body, fontSize: 13.5, color: colors.bodyMuted },
-  option: { marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: colors.borderAlt, backgroundColor: colors.surfaceAlt },
-  optionTitle: { fontFamily: fonts.bodyExtraBold, fontSize: 15, color: colors.ink },
+  screen: { backgroundColor: colors.surface },
+  content: { padding: 16, paddingBottom: 40 },
+  option: { marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  optionTitle: { fontFamily: fonts.bodyExtraBold, fontSize: 14, color: colors.ink },
   optionBody: { marginTop: 3, fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.bodyMuted },
   chevron: { fontSize: 18, color: colors.faint },
-  contactBox: { marginTop: 16, paddingHorizontal: 16, paddingBottom: 6, borderRadius: 14, borderWidth: 1, borderColor: colors.borderAlt, backgroundColor: colors.surface },
-  sectionLabel: { marginTop: 24, fontFamily: fonts.bodyBold, fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
   replied: { marginTop: 6, fontFamily: fonts.bodyExtraBold, fontSize: 12, color: status.alert },
   state: { padding: 28, alignItems: 'center' },
   stateText: { fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.bodyMuted, textAlign: 'center' },

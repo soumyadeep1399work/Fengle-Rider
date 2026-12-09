@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts, status } from '../theme';
 import Button from '../components/Button';
+import { PageHeader } from '../components/ui';
 import { attachmentSource, fetchTicket, sendMessage } from '../api/support';
 import { SupportAttachment, SupportMessage, SupportTicket } from '../types';
 import { errorMessage } from '../utils/actions';
@@ -80,12 +81,9 @@ export default function SupportTicketScreen({ ticketId, onBack }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.top}>
-        <Pressable onPress={onBack} hitSlop={10} style={styles.back}>
-          <Text style={styles.backText}>‹ Back</Text>
-        </Pressable>
-        {ticket && (
-          <>
+      <PageHeader title="Complaint" onBack={onBack} />
+      {ticket && (
+        <View style={styles.top}>
             <View style={styles.refRow}>
               <Text style={styles.ref}>{ticket.reference}</Text>
               {chip && (
@@ -98,9 +96,8 @@ export default function SupportTicketScreen({ ticketId, onBack }: Props) {
               {categoryLabel(ticket.category)}
               {ticket.orderId ? ` · Order #${ticket.orderId}` : ''} · {stamp(ticket.createdAt)}
             </Text>
-          </>
-        )}
-      </View>
+        </View>
+      )}
 
       {state === 'loading' && <ActivityIndicator style={styles.state} color={colors.primary} />}
       {state === 'error' && (
@@ -191,9 +188,7 @@ export default function SupportTicketScreen({ ticketId, onBack }: Props) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  top: { paddingHorizontal: 20, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
-  back: { alignSelf: 'flex-start', paddingVertical: 4, marginBottom: 6 },
-  backText: { fontFamily: fonts.bodyBold, fontSize: 14, color: colors.primaryMid },
+  top: { paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   refRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   ref: { fontFamily: fonts.heading, fontSize: 20, letterSpacing: -0.4, color: colors.ink },
   chip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99 },

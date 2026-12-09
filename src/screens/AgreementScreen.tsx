@@ -9,6 +9,8 @@ import { useRiderProfile } from '../context/RiderProfileContext';
 import { errorMessage } from '../utils/actions';
 import { recoverPendingSelfie, takeSelfie } from '../utils/photo';
 import Button from '../components/Button';
+import { PageHeader } from '../components/ui';
+import { ShieldIcon } from '../components/Icons';
 
 // Remembers that the rider already read and ticked the agreement, so if Android closes the app while the camera is
 // open they land back on the photo step instead of having to start over.
@@ -140,10 +142,15 @@ export default function AgreementScreen({ onAccepted, deniedReason }: { onAccept
 
   if (step === 'terms') {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <Text style={styles.title}>Rider agreement</Text>
+      <View style={styles.screen}>
+        <PageHeader title="Rider Agreement" />
+        <SafeAreaView style={styles.safe} edges={['bottom']}>
+        <View style={styles.badge}>
+          <ShieldIcon size={30} color={colors.primary} />
+        </View>
+        <Text style={[styles.title, styles.centered]}>Rider Agreement{'\n'}(Terms & Conditions)</Text>
         <DeniedBanner reason={deniedReason} />
-        <Text style={styles.subtitle}>Please read the agreement below before you start taking deliveries.</Text>
+        <Text style={[styles.subtitle, styles.centered]}>Please read the agreement below before you start taking deliveries.</Text>
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.termsBox}
@@ -162,19 +169,21 @@ export default function AgreementScreen({ onAccepted, deniedReason }: { onAccept
           style={[styles.checkboxRow, !scrolledToEnd && styles.checkboxRowDisabled]}
         >
           <View style={[styles.checkbox, confirmed && styles.checkboxOn]}>{confirmed && <Text style={styles.checkboxTick}>✓</Text>}</View>
-          <Text style={styles.checkboxLabel}>I am this account's rider, and I agree to these terms.</Text>
+          <Text style={styles.checkboxLabel}>I am this account's rider. I have read and accept the Rider Agreement.</Text>
         </Pressable>
-        <Button label="Continue to verification" height={52} disabled={!confirmed} onPress={continueToPhoto} style={styles.cta} />
+        <Button label="Continue" height={52} disabled={!confirmed} onPress={continueToPhoto} style={styles.cta} />
         <Text style={styles.logout} onPress={() => logout()}>
           Not the right account? Log out
         </Text>
-      </SafeAreaView>
+        </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <Text style={styles.title}>Verify it’s you</Text>
+    <View style={styles.screen}>
+      <PageHeader title="Verify it’s you" onBack={busy ? undefined : backToAgreement} />
+      <SafeAreaView style={styles.safe} edges={['bottom']}>
       <DeniedBanner reason={deniedReason} />
       <Text style={styles.subtitle}>
         Take a live photo to confirm you personally accepted this agreement. Photos from your gallery can’t be used — the camera opens
@@ -199,20 +208,24 @@ export default function AgreementScreen({ onAccepted, deniedReason }: { onAccept
       <Pressable onPress={backToAgreement} disabled={busy}>
         <Text style={styles.back}>Back to agreement</Text>
       </Pressable>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  safe: { flex: 1, backgroundColor: colors.surface, paddingHorizontal: 22 },
+  screen: { flex: 1, backgroundColor: colors.surface },
+  safe: { flex: 1, paddingHorizontal: 22 },
+  badge: { alignSelf: 'center', marginTop: 16, width: 62, height: 62, borderRadius: 31, backgroundColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
+  centered: { textAlign: 'center' },
   title: { marginTop: 14, fontFamily: fonts.heading, fontSize: 22, letterSpacing: -0.5, color: colors.ink },
   subtitle: { marginTop: 8, fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.bodyMuted },
   scroll: { flex: 1, marginTop: 16, borderRadius: 14, borderWidth: 1, borderColor: colors.borderAlt },
   termsBox: { padding: 16 },
   termsText: { fontFamily: fonts.body, fontSize: 13, lineHeight: 20, color: colors.body },
   scrollHint: { marginTop: 16, textAlign: 'center', fontFamily: fonts.bodyBold, fontSize: 11.5, color: colors.mutedLight },
-  checkboxRow: { marginTop: 16, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  checkboxRow: { marginTop: 14, flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 12, backgroundColor: colors.primaryTint },
   checkboxRowDisabled: { opacity: 0.4 },
   checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
