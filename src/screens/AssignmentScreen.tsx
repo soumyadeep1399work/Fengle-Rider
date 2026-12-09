@@ -5,7 +5,7 @@ import { colors, fonts, status } from '../theme';
 import { useDelivery } from '../context/DeliveryContext';
 import { Delivery } from '../types';
 import { ApiError } from '../api/client';
-import { formatTripDistance, tripDistance } from '../utils/geo';
+import { formatDistance, formatTripDistance, pickupDistanceKm, tripDistance } from '../utils/geo';
 import { formatMoney } from '../utils/money';
 import { paymentLabel } from '../utils/deliveryFormat';
 import { errorMessage } from '../utils/actions';
@@ -19,6 +19,7 @@ import {
   BuildingIcon, CardIcon, CheckIcon, LandmarkIcon, NavProfileIcon, NoteIcon, PhoneIcon, PinIcon, ShopIcon,
 } from '../components/Icons';
 import { usePullRefresh } from '../utils/usePullRefresh';
+import { useRiderPosition } from '../utils/useRiderPosition';
 
 const CODE_LENGTH = 4;
 
@@ -67,6 +68,9 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
   }, [delivery.status, delivery.id, markOnTheWay]);
   const pickup = step === 'to_restaurant' || step === 'at_restaurant';
   const trip = tripDistance(delivery);
+  // On the way to the restaurant: how far away it is from here (a straight-line estimate, so always marked approximate).
+  const riderPosition = useRiderPosition(step === 'to_restaurant');
+  const toRestaurantKm = step === 'to_restaurant' ? pickupDistanceKm(riderPosition, delivery) : null;
   const earning = expectedEarning(delivery);
   const cod = delivery.paymentMethod === 'cod';
   const payment = `${paymentLabel(delivery.paymentMethod)} · ${formatMoney(delivery.grandTotal)}`;
@@ -247,6 +251,7 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
           )}
 
           <View style={styles.stats}>
+            {toRestaurantKm != null && <StatBox label="To restaurant" value={`~${formatDistance(toRestaurantKm)}`} />}
             {trip != null && <StatBox label={trip.approx ? 'Distance (approx.)' : 'Distance by road'} value={formatTripDistance(trip)} />}
             {earning != null && <StatBox label="Trip Income (est.)" value={formatMoney(earning)} color={status.doneText} />}
           </View>

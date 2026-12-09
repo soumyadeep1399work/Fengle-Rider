@@ -34,6 +34,15 @@ export function tripDistance(d: Pick<Delivery, 'restaurantLat' | 'restaurantLng'
   return { km: haversineDistanceKm(d.restaurantLat, d.restaurantLng, d.deliveryLat, d.deliveryLng), approx: true };
 }
 
+/**
+ * How far the rider is from the restaurant, as the crow flies (km), or null without a position or the restaurant's coordinates. It is
+ * always approximate: the server works out road distance only for the restaurant -> customer leg.
+ */
+export function pickupDistanceKm(rider: { lat: number; lng: number } | null, d: Pick<Delivery, 'restaurantLat' | 'restaurantLng'>): number | null {
+  if (!rider || d.restaurantLat == null || d.restaurantLng == null) return null;
+  return haversineDistanceKm(rider.lat, rider.lng, d.restaurantLat, d.restaurantLng);
+}
+
 export function formatTripDistance(t: TripDistance): string {
   return `${t.approx ? '~' : ''}${formatDistance(t.km)}`;
 }

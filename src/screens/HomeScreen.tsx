@@ -7,6 +7,7 @@ import Button from '../components/Button';
 import DocumentsBanner from '../components/DocumentsBanner';
 import AlertHealthBanner from '../components/AlertHealthBanner';
 import TrackingBanner from '../components/TrackingBanner';
+import HomeMap, { mapsAvailable } from '../components/HomeMap';
 import { OfflineIcon } from '../components/Icons';
 import { Card, PageHeader, StatBox } from '../components/ui';
 import { itemsSummary } from '../utils/deliveryFormat';
@@ -14,6 +15,7 @@ import { formatMoney } from '../utils/money';
 import { deliveryEarning, expectedEarning } from '../utils/earnings';
 import { deliveredIn, periodRange } from '../utils/period';
 import { usePullRefresh } from '../utils/usePullRefresh';
+import { useRiderPosition } from '../utils/useRiderPosition';
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -51,6 +53,15 @@ export default function HomeScreen({ onOpenSupport, onOpenEarnings }: { onOpenSu
   const todayEarnings = today.reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0);
   const activeEarning = activeDelivery ? expectedEarning(activeDelivery) : null;
   const firstName = profile?.name?.trim().split(/\s+/)[0] || 'Rider';
+  const position = useRiderPosition(mapsAvailable);
+  // The stop being headed to: the restaurant until the food is picked up, then the customer.
+  const stop =
+    activeDelivery == null ? null
+    : activeDelivery.status === 'accepted'
+      ? activeDelivery.restaurantLat != null && activeDelivery.restaurantLng != null
+        ? { lat: activeDelivery.restaurantLat, lng: activeDelivery.restaurantLng, title: 'Pick up' }
+        : null
+      : { lat: activeDelivery.deliveryLat, lng: activeDelivery.deliveryLng, title: 'Deliver' };
 
   return (
     <View style={styles.flex}>
@@ -65,6 +76,8 @@ export default function HomeScreen({ onOpenSupport, onOpenEarnings }: { onOpenSu
             <StatBox label="Completed" value={String(today.length)} />
           </View>
         </View>
+
+        {mapsAvailable && position && <HomeMap rider={position} stop={stop} />}
 
         <DocumentsBanner documents={profile?.documents ?? null} portalUrl={profile?.documentsPortalUrl ?? null} />
         {online && <AlertHealthBanner />}
