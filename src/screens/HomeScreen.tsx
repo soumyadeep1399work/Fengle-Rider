@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, status } from '../theme';
 import { useDelivery } from '../context/DeliveryContext';
@@ -8,14 +8,18 @@ import DocumentsBanner from '../components/DocumentsBanner';
 import AlertHealthBanner from '../components/AlertHealthBanner';
 import TrackingBanner from '../components/TrackingBanner';
 import HomeMap, { mapsAvailable } from '../components/HomeMap';
+import TargetsCard from '../components/TargetsCard';
 import { OfflineIcon } from '../components/Icons';
 import { Card, PageHeader, StatBox } from '../components/ui';
 import { itemsSummary } from '../utils/deliveryFormat';
 import { formatMoney } from '../utils/money';
 import { deliveryEarning, expectedEarning } from '../utils/earnings';
 import { deliveredIn, periodRange } from '../utils/period';
+import { bonusIn } from '../utils/bonus';
 import { usePullRefresh } from '../utils/usePullRefresh';
 import { useRiderPosition } from '../utils/useRiderPosition';
+import { useTargets } from '../utils/useTargets';
+import { useWallet } from '../utils/useWallet';
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -47,10 +51,16 @@ export default function HomeScreen({ onOpenSupport, onOpenEarnings }: { onOpenSu
     locationError, refresh: refreshDeliveries,
   } = useDelivery();
   const { profile, refresh: refreshProfile } = useRiderProfile();
-  const pullRefresh = usePullRefresh(() => Promise.all([refreshDeliveries(), refreshProfile()]));
+  const { ledger, load: loadWallet } = useWallet();
+  const { targets, load: loadTargets } = useTargets(historyDeliveries.length);
+  const pullRefresh = usePullRefresh(() => Promise.all([refreshDeliveries(), refreshProfile(), loadTargets(), loadWallet()]));
+  // A finished delivery can pay a target bonus into the wallet, so read the wallet again when one completes.
+  useEffect(() => {
+    loadWallet();
+  }, [historyDeliveries.length, loadWallet]);
 
   const today = deliveredIn(historyDeliveries, periodRange('day', 0));
-  const todayEarnings = today.reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0);
+  const todayEarnings = today.reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0) + bonusIn(ledger, periodRange('day', 0));
   const activeEarning = activeDelivery ? expectedEarning(activeDelivery) : null;
   const firstName = profile?.name?.trim().split(/\s+/)[0] || 'Rider';
   const position = useRiderPosition(mapsAvailable);
@@ -78,6 +88,7 @@ export default function HomeScreen({ onOpenSupport, onOpenEarnings }: { onOpenSu
         </View>
 
         {mapsAvailable && position && <HomeMap rider={position} stop={stop} />}
+        <TargetsCard targets={targets} />
 
         <DocumentsBanner documents={profile?.documents ?? null} portalUrl={profile?.documentsPortalUrl ?? null} />
         {online && <AlertHealthBanner />}

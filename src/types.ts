@@ -43,6 +43,10 @@ export interface Delivery {
   routeDurationMin: number | null;
   /** 'road' = a real route; 'estimate' = the routing service failed and the server padded the straight line; 'straight' = no routing service is set up yet. */
   routeSource: 'road' | 'estimate' | 'straight' | null;
+  /** Rider -> restaurant distance, only while the order is accepted (the server hides it after pickup). 'road' is a real route; 'estimate' is a padded straight line. */
+  pickupRouteDistanceKm: number | null;
+  pickupRouteDurationMin: number | null;
+  pickupRouteSource: 'road' | 'estimate' | null;
   /**
    * Customer details the server only releases once the order is picked up (and hides again after delivery). Before that,
    * deliveryAddress is just the area and these are null.
@@ -123,7 +127,8 @@ export type LedgerReason =
   | 'order_refund'
   | 'order_payment'
   | 'manual_adjustment'
-  | 'cash_handover';
+  | 'cash_handover'
+  | 'target_bonus';
 
 export interface WalletLedgerEntry {
   id: number;
@@ -178,4 +183,19 @@ export interface SupportContact {
   whatsapp: string | null;
   email: string | null;
   hours: string | null;
+}
+
+/** One admin-set target bonus (for example "10 deliveries today = ₹100") with this rider's progress in the current day or week. */
+export interface RiderTarget {
+  ruleId: number;
+  name: string | null;
+  period: 'daily' | 'weekly';
+  targetOrders: number;
+  bonusAmount: number;
+  completedOrders: number;
+  achieved: boolean;
+  /** 0 until the bonus has been added to the wallet. */
+  bonusPaid: number;
+  periodStart: string;
+  periodEnd: string;
 }

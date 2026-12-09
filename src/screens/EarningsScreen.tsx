@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../theme';
 import { useDelivery } from '../context/DeliveryContext';
+import TargetsCard from '../components/TargetsCard';
 import { Card, HeroCard, PageHeader, Segmented, SectionTitle, StatBox } from '../components/ui';
 import { formatMoney } from '../utils/money';
 import { deliveryEarning } from '../utils/earnings';
 import { deliveredIn, Period, periodRange } from '../utils/period';
+import { bonusIn } from '../utils/bonus';
 import { usePullRefresh } from '../utils/usePullRefresh';
+import { useTargets } from '../utils/useTargets';
+import { useWallet } from '../utils/useWallet';
 
 const PERIODS: { key: Period; label: string }[] = [
   { key: 'day', label: 'Daily' },
@@ -16,13 +20,20 @@ const PERIODS: { key: Period; label: string }[] = [
 
 export default function EarningsScreen({ onBack, onOpenTrips }: { onBack?: () => void; onOpenTrips: () => void }) {
   const { historyDeliveries, refresh } = useDelivery();
-  const pullRefresh = usePullRefresh(refresh);
+  const { ledger, load: loadWallet } = useWallet();
+  const { targets, load: loadTargets } = useTargets(historyDeliveries.length);
+  const pullRefresh = usePullRefresh(() => Promise.all([refresh(), loadTargets(), loadWallet()]));
+  // A finished delivery can pay a target bonus into the wallet, so read the wallet again when one completes.
+  useEffect(() => {
+    loadWallet();
+  }, [historyDeliveries.length, loadWallet]);
   const [period, setPeriod] = useState<Period>('day');
   const [offset, setOffset] = useState(0);
 
   const range = periodRange(period, offset);
   const delivered = deliveredIn(historyDeliveries, range);
-  const total = delivered.reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0);
+  const bonus = bonusIn(ledger, range);
+  const total = delivered.reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0) + bonus;
   const incentive = delivered.reduce((sum, d) => sum + (d.riderPayoutBreakdown?.incentive ?? 0), 0);
   // Each delivery's pay is fixed by the server at delivery; only very old orders are worked out on the phone.
   const estimated = delivered.some((d) => deliveryEarning(d)?.estimated);
@@ -53,7 +64,9 @@ export default function EarningsScreen({ onBack, onOpenTrips }: { onBack?: () =>
         <View style={styles.stats}>
           <StatBox label="Deliveries" value={String(delivered.length)} />
           <StatBox label="Incentive" value={formatMoney(incentive)} />
+          <StatBox label="Target bonus" value={formatMoney(bonus)} />
         </View>
+        {offset === 0 && <View style={styles.targets}><TargetsCard targets={targets} /></View>}
 
         <SectionTitle>Earnings Breakdown</SectionTitle>
         {delivered.length === 0 ? (
@@ -88,6 +101,7 @@ const styles = StyleSheet.create({
   arrowOff: { color: colors.faint },
   navLabel: { fontFamily: fonts.bodyBold, fontSize: 13.5, color: colors.ink },
   stats: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  targets: { marginTop: 12 },
   list: { paddingVertical: 4 },
   row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 11 },
   rowLine: { borderTopWidth: 1, borderTopColor: colors.line },

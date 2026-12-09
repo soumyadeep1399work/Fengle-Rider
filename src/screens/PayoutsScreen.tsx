@@ -19,15 +19,17 @@ export default function PayoutsScreen({ onBack }: { onBack: () => void }) {
   const { balance, ledger, error, load } = useWallet();
   const pullRefresh = usePullRefresh(() => Promise.all([load(), refresh()]));
 
-  const earned = deliveredIn(historyDeliveries).reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0);
+  const bonuses = ledger.reduce((sum, e) => (e.reason === 'target_bonus' && e.entryType === 'credit' ? sum + e.amount : sum), 0);
+  const earned = deliveredIn(historyDeliveries).reduce((sum, d) => sum + (deliveryEarning(d)?.amount ?? 0), 0) + bonuses;
   const settlements = ledger.filter((e) => e.reason === 'settlement_payout' || e.reason === 'settlement_deduction');
-  const settled = settlements.reduce((sum, e) => sum + (e.entryType === 'credit' ? e.amount : -e.amount), 0);
+  // Target bonuses go straight into the wallet (no settlement row), so they count here too.
+  const settled = settlements.reduce((sum, e) => sum + (e.entryType === 'credit' ? e.amount : -e.amount), 0) + bonuses;
 
   return (
     <View style={styles.flex}>
       <PageHeader title="Payouts" onBack={onBack} />
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
-        <HeroCard label="Total Earnings" value={formatMoney(earned)} sub="All your deliveries" />
+        <HeroCard label="Total Earnings" value={formatMoney(earned)} sub="All your deliveries and target bonuses" />
         <View style={styles.stats}>
           <StatBox label="Added to wallet" value={formatMoney(settled)} />
           <StatBox label="Wallet balance owed to you" value={balance == null ? '—' : formatMoney(Math.max(0, balance))} color={status.doneText} />

@@ -43,6 +43,16 @@ export function pickupDistanceKm(rider: { lat: number; lng: number } | null, d: 
   return haversineDistanceKm(rider.lat, rider.lng, d.restaurantLat, d.restaurantLng);
 }
 
+/**
+ * The rider -> restaurant distance to show: the server's figure when it sends one (a real road route, or its padded estimate), otherwise
+ * the phone's own straight-line figure. Only a server 'road' value is shown without the "~".
+ */
+export function pickupDistance(rider: { lat: number; lng: number } | null, d: Pick<Delivery, 'restaurantLat' | 'restaurantLng' | 'pickupRouteDistanceKm' | 'pickupRouteSource'>): TripDistance | null {
+  if (d.pickupRouteDistanceKm != null) return { km: d.pickupRouteDistanceKm, approx: d.pickupRouteSource !== 'road' };
+  const km = pickupDistanceKm(rider, d);
+  return km == null ? null : { km, approx: true };
+}
+
 export function formatTripDistance(t: TripDistance): string {
   return `${t.approx ? '~' : ''}${formatDistance(t.km)}`;
 }

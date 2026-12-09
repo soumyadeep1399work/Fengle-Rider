@@ -8,6 +8,7 @@ const LEDGER_LABEL: Record<LedgerReason, string> = {
   order_payment: 'Order payment',
   manual_adjustment: 'Manual adjustment',
   cash_handover: 'Cash handed over to Fengle',
+  target_bonus: 'Target bonus',
 };
 
 /** A readable label for a wallet ledger reason; a reason the app doesn't know yet is prettified, never shown raw. */
