@@ -8,6 +8,7 @@ import DocumentsBanner from '../components/DocumentsBanner';
 import AlertHealthBanner from '../components/AlertHealthBanner';
 import TrackingBanner from '../components/TrackingBanner';
 import HomeMap, { mapsAvailable } from '../components/HomeMap';
+import CashLimitBanner from '../components/CashLimitBanner';
 import TargetsCard from '../components/TargetsCard';
 import { OfflineIcon } from '../components/Icons';
 import { Card, PageHeader, StatBox } from '../components/ui';
@@ -51,7 +52,7 @@ export default function HomeScreen({ onOpenSupport, onOpenEarnings }: { onOpenSu
     locationError, refresh: refreshDeliveries,
   } = useDelivery();
   const { profile, refresh: refreshProfile } = useRiderProfile();
-  const { ledger, load: loadWallet } = useWallet();
+  const { balance, cashLimit, ledger, load: loadWallet } = useWallet();
   const { targets, load: loadTargets } = useTargets(historyDeliveries.length);
   const pullRefresh = usePullRefresh(() => Promise.all([refreshDeliveries(), refreshProfile(), loadTargets(), loadWallet()]));
   // A finished delivery can pay a target bonus into the wallet, so read the wallet again when one completes.
@@ -90,6 +91,7 @@ export default function HomeScreen({ onOpenSupport, onOpenEarnings }: { onOpenSu
         {mapsAvailable && position && <HomeMap rider={position} stop={stop} />}
         <TargetsCard targets={targets} />
 
+        <CashLimitBanner balance={balance} limit={cashLimit} />
         <DocumentsBanner documents={profile?.documents ?? null} portalUrl={profile?.documentsPortalUrl ?? null} />
         {online && <AlertHealthBanner />}
         <TrackingBanner />

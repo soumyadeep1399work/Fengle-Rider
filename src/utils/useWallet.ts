@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchBalance, fetchLedger } from '../api/wallet';
 import { WalletLedgerEntry } from '../types';
 import { errorMessage } from './actions';
+import { DEFAULT_CASH_LIMIT } from './cashLimit';
 
 /**
  * The rider's wallet balance and its entries, newest first. A positive balance is money Fengle owes the rider; a negative one is
@@ -10,12 +11,14 @@ import { errorMessage } from './actions';
 export function useWallet() {
   const [balance, setBalance] = useState<number | null>(null);
   const [ledger, setLedger] = useState<WalletLedgerEntry[]>([]);
+  const [cashLimit, setCashLimit] = useState(DEFAULT_CASH_LIMIT);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const [{ balance: b }, entries] = await Promise.all([fetchBalance(), fetchLedger(500)]);
+      const [{ balance: b, cash_limit: limit }, entries] = await Promise.all([fetchBalance(), fetchLedger(500)]);
       setBalance(Number(b));
+      setCashLimit(Number(limit) > 0 ? Number(limit) : DEFAULT_CASH_LIMIT);
       setLedger(entries);
       setError('');
     } catch (e) {
@@ -27,5 +30,5 @@ export function useWallet() {
     load();
   }, [load]);
 
-  return { balance, ledger, error, load };
+  return { balance, cashLimit, ledger, error, load };
 }

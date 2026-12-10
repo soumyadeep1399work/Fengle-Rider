@@ -2,7 +2,8 @@ import { apiFetch } from './client';
 import { WalletLedgerEntry } from '../types';
 
 export function fetchBalance() {
-  return apiFetch<{ balance: string | number }>('/wallet/balance');
+  // `cash_limit` is sent only by a server that has the rider cash limit.
+  return apiFetch<{ balance: string | number; cash_limit?: string | number | null }>('/wallet/balance');
 }
 
 function mapEntry(e: any): WalletLedgerEntry {
