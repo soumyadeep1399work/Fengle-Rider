@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts, status } from '../theme';
+import { ApiError } from '../api/client';
 import { createDeposit, verifyDeposit } from '../api/wallet';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../utils/actions';
@@ -22,6 +23,8 @@ export default function DepositCard({ held, onPaid }: { held: number; onPaid: ()
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<PaidResult | null>(null);
+  // The server can have online deposits switched off (503 with a JSON body): then the rider is just told to hand the cash over.
+  const [unavailable, setUnavailable] = useState(false);
 
   const text = typed ?? String(round2(held));
   const amount = round2(Number(text));
@@ -49,6 +52,10 @@ export default function DepositCard({ held, onPaid }: { held: number; onPaid: ()
       const result = await openDepositCheckout(order, user?.phone ?? '');
       if (result) await confirm(result);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 503 && e.body && typeof e.body === 'object') {
+        setUnavailable(true);
+        return;
+      }
       setError(errorMessage(e));
       // The amount held may have changed since the screen loaded (an admin recorded a handover).
       await onPaid();
@@ -66,6 +73,14 @@ export default function DepositCard({ held, onPaid }: { held: number; onPaid: ()
   }
 
   if (held < 1 && !done && !unconfirmed) return null;
+  if (unavailable) {
+    return (
+      <Card style={styles.card}>
+        <Text style={styles.heading}>Pay your cash online</Text>
+        <Text style={styles.hint}>Online payment isn't available right now. Please hand the cash to Fengle.</Text>
+      </Card>
+    );
+  }
   return (
     <Card style={styles.card}>
       <Text style={styles.heading}>Pay your cash online</Text>
