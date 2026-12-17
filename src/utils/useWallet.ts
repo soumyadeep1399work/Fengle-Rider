@@ -12,6 +12,8 @@ export function useWallet() {
   const [balance, setBalance] = useState<number | null>(null);
   const [ledger, setLedger] = useState<WalletLedgerEntry[]>([]);
   const [cashLimit, setCashLimit] = useState(DEFAULT_CASH_LIMIT);
+  // A server that sends the cash limit is also one that takes online deposits.
+  const [depositsSupported, setDepositsSupported] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -19,6 +21,7 @@ export function useWallet() {
       const [{ balance: b, cash_limit: limit }, entries] = await Promise.all([fetchBalance(), fetchLedger(500)]);
       setBalance(Number(b));
       setCashLimit(Number(limit) > 0 ? Number(limit) : DEFAULT_CASH_LIMIT);
+      setDepositsSupported(limit != null);
       setLedger(entries);
       setError('');
     } catch (e) {
@@ -30,5 +33,5 @@ export function useWallet() {
     load();
   }, [load]);
 
-  return { balance, cashLimit, ledger, error, load };
+  return { balance, cashLimit, depositsSupported, ledger, error, load };
 }

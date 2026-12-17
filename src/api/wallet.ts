@@ -21,3 +21,21 @@ export async function fetchLedger(limit = 50): Promise<WalletLedgerEntry[]> {
   const { ledger } = await apiFetch<{ ledger: any[] }>('/wallet/ledger', { query: { limit } });
   return ledger.map(mapEntry);
 }
+
+/** A Razorpay order for paying some of the held cash to Fengle. `amount` comes back in paise, as the checkout wants it. */
+export interface DepositOrder {
+  deposit_id: number;
+  razorpay_order_id: string;
+  key_id: string;
+  amount: number;
+  currency: string;
+}
+
+export function createDeposit(rupees: number) {
+  return apiFetch<DepositOrder>('/wallet/deposits', { method: 'POST', body: { amount: rupees } });
+}
+
+/** Tells the server the checkout succeeded so the wallet is credited now (Razorpay's webhook also credits it, only once). */
+export function verifyDeposit(result: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) {
+  return apiFetch<{ already_credited: boolean }>('/wallet/deposits/verify', { method: 'POST', body: result });
+}

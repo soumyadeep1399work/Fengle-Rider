@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, status } from '../theme';
 import { Card, MenuRow, PageHeader, Segmented, SectionTitle } from '../components/ui';
 import CashLimitBanner from '../components/CashLimitBanner';
+import DepositCard from '../components/DepositCard';
 import { ReceiptIcon } from '../components/Icons';
 import { cashHeld, overCashLimit } from '../utils/cashLimit';
 import { formatMoney } from '../utils/money';
@@ -20,7 +21,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 export default function WalletScreen({ onBack, onOpenPayouts }: { onBack?: () => void; onOpenPayouts: () => void }) {
-  const { balance, cashLimit, ledger, error, load } = useWallet();
+  const { balance, cashLimit, depositsSupported, ledger, error, load } = useWallet();
   const pullRefresh = usePullRefresh(load);
   const [filter, setFilter] = useState<Filter>('all');
 
@@ -45,6 +46,7 @@ export default function WalletScreen({ onBack, onOpenPayouts }: { onBack?: () =>
         <View style={styles.limit}>
           <CashLimitBanner balance={balance} limit={cashLimit} />
         </View>
+        {depositsSupported && <DepositCard held={owed} onPaid={load} />}
 
         <View style={styles.payouts}>
           <MenuRow icon={<ReceiptIcon color={colors.primary} />} label="Payouts" hint="Earnings added to your wallet" onPress={onOpenPayouts} />
