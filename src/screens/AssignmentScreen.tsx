@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts, status } from '../theme';
@@ -13,6 +13,7 @@ import { openMapsDirections } from '../utils/navigate';
 import { expectedEarning } from '../utils/earnings';
 import Button from '../components/Button';
 import OtpBoxes from '../components/OtpBoxes';
+import QrPaySheet from '../components/QrPaySheet';
 import TrackingBanner from '../components/TrackingBanner';
 import { Card, DetailRow, PageHeader, StatBox, Stepper } from '../components/ui';
 import {
@@ -47,6 +48,13 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
   const [error, setError] = useState('');
   const [code, setCode] = useState('');
   const [arrived, setArrived] = useState({ restaurant: false });
+  const [qrOpen, setQrOpen] = useState(false);
+  // Set when the server says UPI QR is switched off: the option disappears for this screen.
+  const [qrUnavailable, setQrUnavailable] = useState(false);
+  const onQrUnavailable = useCallback(() => {
+    setQrUnavailable(true);
+    setQrOpen(false);
+  }, []);
 
   const step = stepFor(delivery, arrived);
 
@@ -73,6 +81,8 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
   const toRestaurant = step === 'to_restaurant' ? pickupDistance(riderPosition, delivery) : null;
   const earning = expectedEarning(delivery);
   const cod = delivery.paymentMethod === 'cod';
+  // A COD order the customer already paid by UPI QR: no cash to collect and nothing to confirm.
+  const cashDue = cod && !delivery.paidViaQr;
   const payment = `${paymentLabel(delivery.paymentMethod)} · ${formatMoney(delivery.grandTotal)}`;
   // Only after pickup: the customer's phone has no reason to exist on the restaurant leg, and the backend doesn't send it there.
   const canCallCustomer = delivery.status !== 'accepted' && !!delivery.customerPhone;
@@ -127,14 +137,14 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
     if (step === 'to_customer') return Promise.resolve(); // no button on this step: arrival is automatic
     return run(async () => {
       await ensureOnTheWay();
-      await markDelivered(delivery.id, code, cod ? delivery.grandTotal : undefined);
+      await markDelivered(delivery.id, code, cashDue ? delivery.grandTotal : undefined);
     });
   }
 
   const primaryLabel =
     step === 'to_restaurant' ? 'Reached restaurant'
       : step === 'at_restaurant' ? 'Picked up the order'
-        : cod ? `Complete delivery · ${formatMoney(delivery.grandTotal)} collected`
+        : cashDue ? `Complete delivery · ${formatMoney(delivery.grandTotal)} collected`
             : 'Complete delivery';
 
   const callButton = canCallCustomer ? (
@@ -240,11 +250,22 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
                   setError('');
                 }}
               />
-              {cod && (
-                <View style={styles.codNote}>
-                  <Text style={styles.codNoteText}>
-                    Please collect <Text style={styles.codAmount}>{formatMoney(delivery.grandTotal)}</Text> in cash from the customer before completing.
-                  </Text>
+              {cashDue && (
+                <>
+                  <View style={styles.codNote}>
+                    <Text style={styles.codNoteText}>
+                      Please collect <Text style={styles.codAmount}>{formatMoney(delivery.grandTotal)}</Text> in cash from the customer before completing.
+                    </Text>
+                  </View>
+                  {!qrUnavailable && (
+                    <Button label="Customer pays by UPI QR instead" variant="outline" color={colors.primaryMid} height={46} onPress={() => setQrOpen(true)} />
+                  )}
+                </>
+              )}
+              {cod && delivery.paidViaQr && (
+                <View style={styles.paidNote}>
+                  <CheckIcon size={15} color={status.doneText} strokeWidth={3} />
+                  <Text style={styles.paidNoteText}>Paid by UPI · {formatMoney(delivery.grandTotal)}. No cash to collect.</Text>
                 </View>
               )}
             </>
@@ -297,6 +318,14 @@ export default function AssignmentScreen({ delivery }: { delivery: Delivery }) {
           )}
         </View>
       </KeyboardAvoidingView>
+      <QrPaySheet
+        visible={qrOpen}
+        orderId={delivery.id}
+        amount={delivery.grandTotal}
+        onClose={() => setQrOpen(false)}
+        onPaid={refresh}
+        onUnavailable={onQrUnavailable}
+      />
     </View>
   );
 }
@@ -322,6 +351,8 @@ const styles = StyleSheet.create({
   otpBody: { marginBottom: 2, textAlign: 'center', fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.bodyMuted },
   codNote: { padding: 12, borderRadius: 12, backgroundColor: colors.goldChipBg },
   codNoteText: { fontFamily: fonts.bodyBold, fontSize: 13, lineHeight: 19, color: colors.goldChipText, textAlign: 'center' },
+  paidNote: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: status.doneBg },
+  paidNoteText: { fontFamily: fonts.bodyBold, fontSize: 13, color: status.doneText },
   codAmount: { fontFamily: fonts.bodyExtraBold, color: colors.ink },
   stats: { flexDirection: 'row', gap: 10 },
   itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 9 },

@@ -62,6 +62,8 @@ export interface Delivery {
   /** When the rider marked arrival (server clock). Null until they do. */
   reachedRestaurantAt: string | null;
   reachedCustomerAt: string | null;
+  /** True once the customer has paid this COD order by UPI QR (only the server sets it): there is no cash to collect. */
+  paidViaQr: boolean;
   items: DeliveryItem[];
 }
 

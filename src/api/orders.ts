@@ -76,6 +76,7 @@ function mapDelivery(o: any): Delivery {
     customerDetailsVisible: o.customer_details_visible != null ? Boolean(o.customer_details_visible) : o.status === 'picked_up' || o.status === 'on_the_way',
     reachedRestaurantAt: o.reached_restaurant_at ?? null,
     reachedCustomerAt: o.reached_customer_at ?? null,
+    paidViaQr: Boolean(o.paid_via_qr),
     items,
   };
 }
